@@ -1,0 +1,6 @@
+{
+  "name": "TUNER",
+  "description": "Precision Android device input and gaming tuner instrument panel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

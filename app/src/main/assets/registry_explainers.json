@@ -1,0 +1,366 @@
+{
+  "settings.system.pointer_speed": {
+    "description": "Global pointer/cursor speed offset.",
+    "gameEffect": "Scales overall pointer velocity. Extreme values make the device unusable; clamp to -7..+7.",
+    "valueType": "INT",
+    "defaultValue": "0",
+    "min": -7.0,
+    "max": 7.0,
+    "tier": "REAL"
+  },
+  "settings.secure.pointer_speed": {
+    "description": "Global pointer/cursor speed offset.",
+    "gameEffect": "Scales overall pointer velocity. Extreme values make the device unusable; clamp to -7..+7.",
+    "valueType": "INT",
+    "defaultValue": "0",
+    "min": -7.0,
+    "max": 7.0,
+    "tier": "EXPERIMENTAL"
+  },
+  "settings.secure.touch_slop": {
+    "description": "Distance in px a press must move before it becomes a scroll/drag.",
+    "gameEffect": "Lower = drag/recoil pull engages sooner. Too low (1-3) causes accidental taps; too high (>24) makes drags feel sticky.",
+    "valueType": "INT",
+    "defaultValue": "8",
+    "min": 1.0,
+    "max": 64.0,
+    "tier": "EXPERIMENTAL"
+  },
+  "settings.secure.touch_slop_override": {
+    "description": "Explicit override for touch slop (OEM/API dependent).",
+    "gameEffect": "When present, takes precedence over touch_slop. Probe before writing.",
+    "valueType": "INT",
+    "defaultValue": "8",
+    "min": 1.0,
+    "max": 64.0,
+    "tier": "EXPERIMENTAL"
+  },
+  "settings.secure.touch_slop_square": {
+    "description": "Apply slop per-axis (square) instead of circular.",
+    "gameEffect": "Square slop can make diagonal drags feel different; affects drag start shape.",
+    "valueType": "INT",
+    "defaultValue": "64",
+    "min": 1.0,
+    "max": 4096.0,
+    "tier": "EXPERIMENTAL"
+  },
+  "settings.secure.long_press_timeout": {
+    "description": "Milliseconds before a long-press triggers.",
+    "gameEffect": "Shorter = long-press actions fire sooner; may trigger accidentally while aiming.",
+    "valueType": "INT",
+    "defaultValue": "400",
+    "min": 100.0,
+    "max": 1500.0,
+    "tier": "REAL"
+  },
+  "settings.secure.tap_timeout": {
+    "description": "Maximum duration of a tap.",
+    "gameEffect": "Affects tap recognition timing; usually leave default.",
+    "valueType": "INT",
+    "defaultValue": "100",
+    "min": 30.0,
+    "max": 400.0,
+    "tier": "EXPERIMENTAL"
+  },
+  "settings.secure.multi_press_timeout": {
+    "description": "Window for multi-tap detection.",
+    "gameEffect": "Affects double-tap speed; rarely needs change.",
+    "valueType": "INT",
+    "defaultValue": "300",
+    "min": 100.0,
+    "max": 800.0,
+    "tier": "REAL"
+  },
+  "settings.secure.key_chord_timeout": {
+    "description": "Chord detection window (mostly keyboard).",
+    "gameEffect": "Minimal gameplay impact.",
+    "valueType": "INT",
+    "defaultValue": "100",
+    "min": 20.0,
+    "max": 500.0,
+    "tier": "EXPERIMENTAL"
+  },
+  "settings.global.window_animation_scale": {
+    "description": "Window animation speed multiplier.",
+    "gameEffect": "Lower = faster perceived UI; 0.5 is common for snappier transitions.",
+    "valueType": "FLOAT",
+    "defaultValue": "1.0",
+    "min": 0.0,
+    "max": 2.0,
+    "tier": "REAL"
+  },
+  "settings.global.transition_animation_scale": {
+    "description": "Transition animation speed multiplier.",
+    "gameEffect": "Lower = faster screen transitions; reduces perceived latency.",
+    "valueType": "FLOAT",
+    "defaultValue": "1.0",
+    "min": 0.0,
+    "max": 2.0,
+    "tier": "REAL"
+  },
+  "settings.global.animator_duration_scale": {
+    "description": "Animator duration scale.",
+    "gameEffect": "Lower = snappier animations; does not affect game FPS.",
+    "valueType": "FLOAT",
+    "defaultValue": "1.0",
+    "min": 0.0,
+    "max": 2.0,
+    "tier": "REAL"
+  },
+  "settings.secure.touch_exploration_enabled": {
+    "description": "TalkBack touch exploration mode.",
+    "gameEffect": "Must be OFF for gaming; ON intercepts touch for accessibility.",
+    "valueType": "BOOL",
+    "defaultValue": "0",
+    "tier": "REAL"
+  },
+  "settings.secure.accessibility_non_interactive_ui_timeout_ms": {
+    "description": "Accessibility UI timeout (non-interactive).",
+    "gameEffect": "Usually irrelevant to gameplay.",
+    "valueType": "INT",
+    "defaultValue": "0",
+    "min": 0.0,
+    "max": 60000.0,
+    "tier": "REAL"
+  },
+  "settings.secure.accessibility_interactive_ui_timeout_ms": {
+    "description": "Accessibility UI timeout (interactive).",
+    "gameEffect": "Usually irrelevant to gameplay.",
+    "valueType": "INT",
+    "defaultValue": "0",
+    "min": 0.0,
+    "max": 60000.0,
+    "tier": "REAL"
+  },
+  "settings.system.show_touches": {
+    "description": "Draw touch dots on screen.",
+    "gameEffect": "Calibration aid; turn OFF for play (visual noise + slight overhead).",
+    "valueType": "BOOL",
+    "defaultValue": "0",
+    "tier": "REAL"
+  },
+  "settings.system.pointer_location": {
+    "description": "Draw touch coordinates overlay.",
+    "gameEffect": "Calibration aid; turn OFF for play.",
+    "valueType": "BOOL",
+    "defaultValue": "0",
+    "tier": "REAL"
+  },
+  "settings.secure.pointer_icon_enabled": {
+    "description": "Show pointer icon.",
+    "gameEffect": "Cosmetic.",
+    "valueType": "BOOL",
+    "defaultValue": "0",
+    "tier": "REAL"
+  },
+  "settings.global.low_power": {
+    "description": "Battery saver active.",
+    "gameEffect": "Battery saver can throttle CPU/touch; disable during play for consistent response.",
+    "valueType": "BOOL",
+    "defaultValue": "0",
+    "tier": "REAL"
+  },
+  "settings.global.auto_time": {
+    "description": "Automatic time sync.",
+    "gameEffect": "No direct gameplay effect.",
+    "valueType": "BOOL",
+    "defaultValue": "1",
+    "tier": "REAL"
+  },
+  "device_config.input.*": {
+    "description": "Phenotype flags for input subsystem (namespace 'input').",
+    "gameEffect": "Experimental; probe-writable only. May affect framework input behavior.",
+    "tier": "EXPERIMENTAL"
+  },
+  "device_config.view.*": {
+    "description": "Phenotype flags for ViewConfiguration (namespace 'view').",
+    "gameEffect": "Experimental; may affect touch slop/fling constants where writable.",
+    "tier": "EXPERIMENTAL"
+  },
+  "device_config.window_manager.*": {
+    "description": "WindowManager flags.",
+    "gameEffect": "Experimental; transitions, density behavior.",
+    "tier": "EXPERIMENTAL"
+  },
+  "prop.debug.hwui.*": {
+    "description": "HWUI rendering properties (read via getprop; write needs root).",
+    "gameEffect": "GPU rendering behavior; expert only.",
+    "tier": "ROOT"
+  },
+  "sysfs:/sys/class/touchscreen/*": {
+    "description": "Kernel touch driver attributes (report rate, grip, palm).",
+    "gameEffect": "Device-specific hardware tuning; mostly root-only; dangerous to write.",
+    "tier": "ROOT"
+  },
+  "cmd.appops.RUN_ANY_IN_BACKGROUND": {
+    "description": "Per-app background execution op.",
+    "gameEffect": "Allowing the game background execution can reduce process kills between matches.",
+    "tier": "REAL"
+  },
+  "cmd.appops.RUN_IN_BACKGROUND": {
+    "description": "Per-app background run op.",
+    "gameEffect": "Same as above, narrower.",
+    "tier": "REAL"
+  },
+  "cmd.appops.WAKE_LOCK": {
+    "description": "Per-app wake lock op.",
+    "gameEffect": "Affects whether the game can hold wake locks.",
+    "tier": "REAL"
+  },
+  "cmd.appops.START_FOREGROUND": {
+    "description": "Per-app foreground service op.",
+    "gameEffect": "Rarely relevant to gameplay.",
+    "tier": "REAL"
+  },
+  "cmd.appops.SYSTEM_ALERT_WINDOW": {
+    "description": "Overlay permission op.",
+    "gameEffect": "Needed for overlay graphs/circles.",
+    "tier": "REAL"
+  },
+  "cmd.power.set-fixed-performance-mode-enabled": {
+    "description": "Toggle fixed performance mode via cmd power.",
+    "gameEffect": "Can stabilize frame timing on supported devices; may increase heat/battery.",
+    "tier": "EXPERIMENTAL"
+  },
+  "cmd.thermalservice.override-status": {
+    "description": "Override thermal status (careful).",
+    "gameEffect": "Can mask throttling; risky — device may overheat. Expert only.",
+    "tier": "ROOT"
+  },
+  "cmd.battery.saver": {
+    "description": "Battery saver toggle via cmd battery.",
+    "gameEffect": "Same as low_power: disable during play for consistent response.",
+    "tier": "REAL"
+  },
+  "cmd.deviceidle.*": {
+    "description": "Doze/idle control.",
+    "gameEffect": "Keep game out of doze between matches; expert only.",
+    "tier": "EXPERIMENTAL"
+  },
+  "cmd.netpolicy.restrict-background": {
+    "description": "Background network restriction policy.",
+    "gameEffect": "Ensure game is not restricted for background sync.",
+    "tier": "REAL"
+  },
+  "cmd.overlay.list": {
+    "description": "List system RRO overlays.",
+    "gameEffect": "Can toggle system overlays (nav bar, density overlays) where present.",
+    "tier": "EXPERIMENTAL"
+  },
+  "input.motionevent": {
+    "description": "Scripted DOWN/MOVE/UP injection (Android 5+).",
+    "gameEffect": "Used by SCRIPTED curve/lock playback; not a live filter.",
+    "tier": "SCRIPTED"
+  },
+  "input.draganddrop": {
+    "description": "Scripted drag-and-drop injection (Android 7+).",
+    "gameEffect": "Fallback when motionevent unsupported.",
+    "tier": "SCRIPTED"
+  },
+  "input.swipe": {
+    "description": "Scripted swipe injection.",
+    "gameEffect": "Simple linear gesture; used when curve is LINEAR.",
+    "tier": "SCRIPTED"
+  },
+  "wm.density": {
+    "description": "Display density override.",
+    "gameEffect": "Changes touch coordinate scale; auto-revert guard required.",
+    "tier": "EXPERIMENTAL"
+  },
+  "wm.size": {
+    "description": "Display resolution override.",
+    "gameEffect": "Changes touch coordinate space; can soft-brick UI — auto-revert + confirm.",
+    "tier": "EXPERIMENTAL"
+  },
+  "settings.system.screen_off_timeout": {
+    "description": "Idle delay in milliseconds before the display dims and sleeps.",
+    "gameEffect": "Prevents unintended screen sleep during cutscenes or gyro calibration.",
+    "valueType": "INT",
+    "defaultValue": "60000",
+    "min": 15000.0,
+    "max": 1800000.0,
+    "tier": "REAL"
+  },
+  "settings.system.peak_refresh_rate": {
+    "description": "Maximum allowed display refresh rate in Hz.",
+    "gameEffect": "Higher refresh lowers frame presentation latency and improves motion clarity for fast pans.",
+    "valueType": "FLOAT",
+    "defaultValue": "60.0",
+    "min": 60.0,
+    "max": 165.0,
+    "tier": "REAL"
+  },
+  "settings.system.min_refresh_rate": {
+    "description": "Minimum allowed display refresh rate floor in Hz.",
+    "gameEffect": "Pinning near peak reduces frame-rate step drops during low-activity scenes at higher battery cost.",
+    "valueType": "FLOAT",
+    "defaultValue": "60.0",
+    "min": 10.0,
+    "max": 165.0,
+    "tier": "EXPERIMENTAL"
+  },
+  "settings.system.haptic_feedback_enabled": {
+    "description": "Global toggle for tactile vibration on system touch events.",
+    "gameEffect": "Disabling reduces minor motor power spikes and distraction during rapid tapping.",
+    "valueType": "BOOL",
+    "defaultValue": "1",
+    "tier": "REAL"
+  },
+  "settings.system.accelerometer_rotation": {
+    "description": "Enables automatic display orientation rotation from accelerometer data.",
+    "gameEffect": "Disable during gyro/tilt play to prevent accidental mid-fight orientation flips.",
+    "valueType": "BOOL",
+    "defaultValue": "1",
+    "tier": "REAL"
+  },
+  "settings.global.stay_on_while_plugged_in": {
+    "description": "Bitmask keeping the screen awake while connected to AC/USB/wireless power.",
+    "gameEffect": "Useful during plugged-in calibration sessions and benchmark runs.",
+    "valueType": "INT",
+    "defaultValue": "0",
+    "min": 0.0,
+    "max": 7.0,
+    "tier": "REAL"
+  },
+  "settings.global.heads_up_notifications_enabled": {
+    "description": "Enables floating banner notifications over fullscreen apps.",
+    "gameEffect": "Disabling prevents accidental top-edge banner taps during intense fights.",
+    "valueType": "BOOL",
+    "defaultValue": "1",
+    "tier": "REAL"
+  },
+  "settings.secure.navigation_mode": {
+    "description": "System nav bar mode: 0 = 3-button, 1 = 2-button, 2 = gesture nav.",
+    "gameEffect": "Gesture nav can conflict with rapid edge swipes unless app pins immersive gestures.",
+    "valueType": "ENUM",
+    "defaultValue": "2",
+    "enumValues": ["0", "1", "2"],
+    "tier": "REAL"
+  },
+  "settings.secure.back_gesture_inset_scale_left": {
+    "description": "Width scale multiplier for the left-edge system back gesture zone.",
+    "gameEffect": "Lowering reduces accidental back swipes near left movement joysticks.",
+    "valueType": "FLOAT",
+    "defaultValue": "1.0",
+    "min": 0.0,
+    "max": 2.0,
+    "tier": "EXPERIMENTAL"
+  },
+  "settings.secure.back_gesture_inset_scale_right": {
+    "description": "Width scale multiplier for the right-edge system back gesture zone.",
+    "gameEffect": "Lowering reduces accidental back swipes when flicking aim to the screen edge.",
+    "valueType": "FLOAT",
+    "defaultValue": "1.0",
+    "min": 0.0,
+    "max": 2.0,
+    "tier": "EXPERIMENTAL"
+  },
+  "settings.global.zen_mode": {
+    "description": "Do Not Disturb state: 0 off, 1 priority, 2 none, 3 alarms only.",
+    "gameEffect": "Blocks popup notifications and ringers during matches.",
+    "valueType": "ENUM",
+    "defaultValue": "0",
+    "enumValues": ["0", "1", "2", "3"],
+    "tier": "REAL"
+  }
+}

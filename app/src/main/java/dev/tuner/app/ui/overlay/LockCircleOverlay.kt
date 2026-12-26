@@ -1,0 +1,373 @@
+package dev.tuner.app.ui.overlay
+
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.example.R
+import dev.tuner.app.core.compat.ForegroundServiceCompat
+import dev.tuner.app.core.compat.NotificationCompat
+import dev.tuner.app.core.compat.OverlayCompat
+import dev.tuner.app.core.lock.LockCircle
+import dev.tuner.app.core.lock.fingerprint
+import dev.tuner.app.core.lock.reDerive
+import dev.tuner.app.core.lock.toHeadLevelLock
+import dev.tuner.app.core.telemetry.ImpactSource
+import dev.tuner.app.di.AppGraph
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+/**
+ * Floating combat-zone lock circle overlay.
+ * - Uses TYPE_APPLICATION_OVERLAY (API 26+) / TYPE_PHONE (API 24-25) via OverlayCompat.
+ * - Drag inside circle to move; drag outer radius handle or pinch to resize.
+ * - Nudge toolbar (±1px / ±0.5%), Lock, Test, Cancel buttons.
+ * - Live mono label chip "Y=0.42 R=0.06", optional ghost trail, LOCKED pulse.
+ * - Auto-timeout after 120s idle.
+ */
+class LockCircleOverlay : Service() {
+
+    companion object {
+        const val ACTION_STOP = "dev.tuner.app.action.STOP_CIRCLE_OVERLAY"
+        const val IDLE_TIMEOUT_MS = 120_000L
+        const val NOTIF_ID = 4302
+
+        private val _runningFlow = MutableStateFlow(false)
+        val runningFlow: StateFlow<Boolean> = _runningFlow.asStateFlow()
+
+        @Volatile
+        var editingCircle: LockCircle? = null
+    }
+
+    private var windowManager: WindowManager? = null
+    private var circleView: CircleCanvasView? = null
+    private var toolbarView: LinearLayout? = null
+    private var labelChip: TextView? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val idleShutdown = Runnable { stopSelf() }
+
+    private var screenW = 1080
+    private var screenH = 2400
+    private var densityDpi = 420
+    private var circle = LockCircle()
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        _runningFlow.value = true
+        NotificationCompat.ensureChannels(this)
+        val notif = androidx.core.app.NotificationCompat.Builder(this, NotificationCompat.CHANNEL_STATUS)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("TUNER Lock Circle Overlay")
+            .setContentText("Drag to position · Handle/Pinch to resize · 120s idle timeout")
+            .setOngoing(true)
+            .build()
+        ForegroundServiceCompat.startForegroundCompat(this, NOTIF_ID, notif)
+
+        refreshDisplayMetrics()
+        circle = (editingCircle ?: AppGraph.lockRepository.circles.value.firstOrNull() ?: LockCircle()).let {
+            reDerive(it, screenW, screenH, densityDpi)
+        }
+        setupWindows()
+        resetIdleTimer()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        resetIdleTimer()
+        return START_NOT_STICKY
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        refreshDisplayMetrics()
+        circle = reDerive(circle, screenW, screenH, densityDpi)
+        updateLabel()
+        circleView?.invalidate()
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(idleShutdown)
+        removeWindows()
+        _runningFlow.value = false
+        super.onDestroy()
+    }
+
+    private fun refreshDisplayMetrics() {
+        val dm = resources.displayMetrics
+        screenW = dm.widthPixels.coerceAtLeast(1)
+        screenH = dm.heightPixels.coerceAtLeast(1)
+        densityDpi = dm.densityDpi.coerceAtLeast(1)
+    }
+
+    private fun resetIdleTimer() {
+        mainHandler.removeCallbacks(idleShutdown)
+        mainHandler.postDelayed(idleShutdown, IDLE_TIMEOUT_MS)
+    }
+
+    private fun setupWindows() {
+        if (!OverlayCompat.canDraw(this)) {
+            stopSelf()
+            return
+        }
+        val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: run {
+            stopSelf()
+            return
+        }
+        windowManager = wm
+        val overlayType = OverlayCompat.overlayType()
+
+        val cView = CircleCanvasView(this)
+        val canvasParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            overlayType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        )
+        runCatching { wm.addView(cView, canvasParams) }
+        circleView = cView
+
+        val bar = buildToolbar()
+        val barParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = 48
+        }
+        runCatching { wm.addView(bar, barParams) }
+        toolbarView = bar
+        updateLabel()
+    }
+
+    private fun buildToolbar(): LinearLayout {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#E6131519"))
+            setPadding(16, 10, 16, 10)
+        }
+
+        val chip = TextView(this).apply {
+            setTextColor(Color.parseColor("#C6F24E"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = android.graphics.Typeface.MONOSPACE
+            gravity = Gravity.CENTER
+        }
+        labelChip = chip
+        root.addView(chip)
+
+        val nudgeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        nudgeRow.addView(miniBtn("Y-1px") { nudge(0f, -1f / screenH) })
+        nudgeRow.addView(miniBtn("Y+1px") { nudge(0f, 1f / screenH) })
+        nudgeRow.addView(miniBtn("Y-0.5%") { nudge(0f, -0.005f) })
+        nudgeRow.addView(miniBtn("Y+0.5%") { nudge(0f, 0.005f) })
+        root.addView(nudgeRow)
+
+        val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actionRow.addView(miniBtn("LOCK", accent = true) {
+            val saved = circle.copy(deviceFingerprint = fingerprint(screenW, screenH, densityDpi))
+            AppGraph.lockRepository.saveCircle(saved)
+            AppGraph.impactTimeline.record(
+                keyId = "circle.save.${saved.name}",
+                before = null,
+                after = "Y=${"%.2f".format(saved.centerY)} R=${"%.2f".format(saved.radius)}",
+                source = ImpactSource.CURVE,
+            )
+            AppGraph.updateSystemStatus { it.copy(lastCommandStatus = "CIRCLE_SAVED") }
+            stopSelf()
+        })
+        actionRow.addView(miniBtn("TEST") {
+            resetIdleTimer()
+            val headLock = toHeadLevelLock(circle, screenW, screenH)
+            AppGraph.ioScope.launch {
+                AppGraph.headLevelExecutor.execute(headLock, tier = "SCRIPTED", screenW = screenW, screenH = screenH)
+                mainHandler.post { circleView?.invalidate() }
+            }
+        })
+        actionRow.addView(miniBtn("CANCEL") { stopSelf() })
+        root.addView(actionRow)
+        return root
+    }
+
+    private fun miniBtn(text: String, accent: Boolean = false, onClick: () -> Unit): Button {
+        return Button(this).apply {
+            this.text = text
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextColor(if (accent) Color.parseColor("#0B0C0E") else Color.parseColor("#E6E8EC"))
+            setBackgroundColor(if (accent) Color.parseColor("#C6F24E") else Color.parseColor("#1A1D23"))
+            setPadding(18, 8, 18, 8)
+            minWidth = 0
+            minimumWidth = 0
+            setOnClickListener {
+                resetIdleTimer()
+                onClick()
+            }
+        }
+    }
+
+    private fun nudge(dx: Float, dy: Float) {
+        circle = circle.copy(
+            centerX = (circle.centerX + dx).coerceIn(0.05f, 0.95f),
+            centerY = (circle.centerY + dy).coerceIn(0.05f, 0.95f),
+        )
+        updateLabel()
+        circleView?.invalidate()
+    }
+
+    private fun updateLabel() {
+        val lockState = if (AppGraph.headLevelExecutor.lockedActive.value) " · LOCKED" else ""
+        labelChip?.text = "Y=${"%.2f".format(circle.centerY)} R=${"%.2f".format(circle.radius)}$lockState"
+    }
+
+    private fun removeWindows() {
+        val wm = windowManager ?: return
+        circleView?.let { runCatching { wm.removeView(it) } }
+        toolbarView?.let { runCatching { wm.removeView(it) } }
+        circleView = null
+        toolbarView = null
+    }
+
+    private inner class CircleCanvasView(ctx: Context) : View(ctx) {
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#14C6F24E") // 8% accent fill
+            style = Paint.Style.FILL
+        }
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#C6F24E")
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+        }
+        private val innerRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#66C6F24E")
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+        }
+        private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#F2A93B")
+            style = Paint.Style.FILL
+        }
+        private val ghostPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#AA3A4150")
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+
+        private var draggingMove = false
+        private var draggingRadius = false
+        private val scaleDetector = ScaleGestureDetector(
+            ctx,
+            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    resetIdleTimer()
+                    val nextR = (circle.radius * detector.scaleFactor).coerceIn(0.02f, 0.35f)
+                    circle = circle.copy(radius = nextR)
+                    updateLabel()
+                    invalidate()
+                    return true
+                }
+            },
+        )
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = circle.centerX * width
+            val cy = circle.centerY * height
+            val rPx = circle.radius * minOf(width, height)
+
+            // Ghost trail of last injected path
+            val trail = AppGraph.headLevelExecutor.lastTrail.value
+            if (trail.size >= 2) {
+                val p = Path()
+                trail.forEachIndexed { idx, (tx, ty) ->
+                    val px = tx / screenW.coerceAtLeast(1) * width
+                    val py = ty / screenH.coerceAtLeast(1) * height
+                    if (idx == 0) p.moveTo(px, py) else p.lineTo(px, py)
+                }
+                canvas.drawPath(p, ghostPaint)
+            }
+
+            // Hairline circle + inner tolerance ring + center crosshair
+            strokePaint.color = if (AppGraph.headLevelExecutor.lockedActive.value) {
+                Color.parseColor("#F2A93B")
+            } else {
+                Color.parseColor("#C6F24E")
+            }
+            canvas.drawCircle(cx, cy, rPx, fillPaint)
+            canvas.drawCircle(cx, cy, rPx, strokePaint)
+            canvas.drawCircle(cx, cy, rPx * 0.55f, innerRingPaint)
+            canvas.drawLine(cx - 18f, cy, cx + 18f, cy, strokePaint)
+            canvas.drawLine(cx, cy - 18f, cx, cy + 18f, strokePaint)
+
+            // Outer radius drag handle
+            canvas.drawCircle(cx + rPx, cy, 14f, handlePaint)
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            scaleDetector.onTouchEvent(event)
+            resetIdleTimer()
+            val cx = circle.centerX * width
+            val cy = circle.centerY * height
+            val rPx = circle.radius * minOf(width, height)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    val distHandle = hypot(event.x - (cx + rPx), event.y - cy)
+                    val distCenter = hypot(event.x - cx, event.y - cy)
+                    draggingRadius = distHandle <= 48f
+                    draggingMove = !draggingRadius && distCenter <= rPx + 24f
+                    return draggingMove || draggingRadius
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (event.pointerCount > 1) return true
+                    if (draggingRadius) {
+                        val newR = (hypot(event.x - cx, event.y - cy) / minOf(width, height).coerceAtLeast(1))
+                            .coerceIn(0.02f, 0.35f)
+                        circle = circle.copy(radius = newR)
+                    } else if (draggingMove) {
+                        circle = circle.copy(
+                            centerX = (event.x / width.coerceAtLeast(1)).coerceIn(0.05f, 0.95f),
+                            centerY = (event.y / height.coerceAtLeast(1)).coerceIn(0.05f, 0.95f),
+                        )
+                    }
+                    updateLabel()
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    draggingMove = false
+                    draggingRadius = false
+                    return true
+                }
+            }
+            return super.onTouchEvent(event)
+        }
+    }
+}

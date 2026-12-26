@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">TUNER</string>
+    <string name="nav_tuner">TUNER</string>
+    <string name="nav_explorer">EXPLORER</string>
+    <string name="nav_curve">CURVE</string>
+    <string name="nav_shell">SHELL</string>
+    <string name="nav_telemetry">TELEMETRY</string>
+    <string name="nav_profiles">PROFILES</string>
+    <string name="rail_collapse_cd">Collapse navigation rail</string>
+    <string name="rail_expand_cd">Expand navigation rail</string>
+    <string name="badge_adb">ADB</string>
+    <string name="badge_root">ROOT</string>
+    <string name="badge_telemetry">TELEMETRY</string>
+    <string name="service_tuner_desc">Keeps TUNER input tuning session and telemetry listeners active.</string>
+    <string name="service_overlay_desc">Renders real-time floating input telemetry graph overlay.</string>
+    <string name="qs_tile_reset_tweaks">Reset Tweaks</string>
+    <string name="nav_settings">SETTINGS</string>
+    <string name="accessibility_service_label">TUNER Foreground Watcher</string>
+    <string name="accessibility_service_desc">Reads active app package changes only to auto-apply per-game input profiles. Does not read screen text or keystrokes.</string>
+</resources>
