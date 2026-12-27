@@ -32,13 +32,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sinasamaki.chroma.dial.Dial
+import com.sinasamaki.chroma.dial.DialColors
 import dev.tuner.app.core.boost.BoostEngine
 import dev.tuner.app.core.lock.INPUT_SHAPER_COMPLIANCE_TEXT
 import dev.tuner.app.core.registry.KeyDescriptor
@@ -56,7 +61,6 @@ import dev.tuner.app.ui.components.SectionHeader
 import dev.tuner.app.ui.components.TierChip
 import dev.tuner.app.ui.components.TunerButton
 import dev.tuner.app.ui.components.controls.HairSlider
-import dev.tuner.app.ui.components.controls.Knob
 import dev.tuner.app.ui.theme.TunerColors
 import dev.tuner.app.ui.theme.TunerType
 import kotlinx.coroutines.launch
@@ -456,24 +460,87 @@ fun SensiScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Knob(
-                        value = currentVal,
-                        range = spec.min..spec.max,
-                        onValueChange = { drafts[spec.id] = it },
-                        onValueChangeFinished = { finalVal ->
-                            drafts[spec.id] = finalVal
-                            applySingleSetting(spec, finalVal)
-                        },
-                        defaultValue = spec.defaultValue,
-                        stockValue = stockVal,
-                        isInteger = true,
-                        enabled = isOnline && !isBusy,
-                        knobSize = 84.dp,
-                        label = spec.label,
-                        unitSuffix = spec.unit,
-                        hapticsEnabled = hapticsEnabled,
-                        tier = spec.tier,
-                    )
+                    val dialEnabled = isOnline && !isBusy
+                    val haptics = LocalHapticFeedback.current
+                    val sweep = 270f
+                    val rangeSpan = (spec.max - spec.min).coerceAtLeast(1f)
+                    val currentFraction = ((currentVal - spec.min) / rangeSpan).coerceIn(0f, 1f)
+                    val currentDegree = currentFraction * sweep
+                    val accentColor = when {
+                        !dialEnabled -> TunerColors.graphGhost
+                        spec.tier == KeyTier.EXPERIMENTAL -> TunerColors.warn
+                        else -> TunerColors.accent
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(92.dp)
+                            .semantics {
+                                contentDescription =
+                                    "${spec.label}: ${currentVal.roundToInt()}${spec.unit}"
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Dial(
+                            degree = currentDegree,
+                            onDegreeChange = { deg ->
+                                if (dialEnabled) {
+                                    val snapped = (spec.min + (deg / sweep).coerceIn(0f, 1f) * rangeSpan)
+                                        .roundToInt()
+                                        .toFloat()
+                                        .coerceIn(spec.min, spec.max)
+                                    val prev = (drafts[spec.id] ?: spec.defaultValue).roundToInt()
+                                    if (snapped.roundToInt() != prev) {
+                                        drafts[spec.id] = snapped
+                                        if (hapticsEnabled) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("sensi_dial_${spec.key}"),
+                            startDegrees = 225f,
+                            sweepDegrees = sweep,
+                            onDegreeChangeFinished = {
+                                if (dialEnabled) {
+                                    val finalVal = drafts[spec.id] ?: currentVal
+                                    applySingleSetting(spec, finalVal)
+                                }
+                            },
+                            valueRange = spec.min..spec.max,
+                            enabled = dialEnabled,
+                            colors = DialColors.default(
+                                inactiveTrackColor = TunerColors.line,
+                                activeTrackColor = accentColor,
+                                thumbColor = TunerColors.bg,
+                                thumbStrokeColor = accentColor,
+                                inactiveTickColor = TunerColors.graphGhost,
+                                activeTickColor = accentColor.copy(alpha = 0.85f),
+                            ),
+                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            MonoText(
+                                text = currentVal.roundToInt().toString(),
+                                style = TunerType.value14.copy(fontWeight = FontWeight.Bold),
+                                color = if (dialEnabled) TunerColors.textPrimary else TunerColors.textMuted,
+                            )
+                            if (spec.unit.isNotEmpty()) {
+                                MonoText(
+                                    text = spec.unit,
+                                    style = TunerType.monoSmall,
+                                    color = TunerColors.textMuted,
+                                )
+                            } else if (stockVal != null) {
+                                MonoText(
+                                    text = "S:${stockVal.roundToInt()}",
+                                    style = TunerType.monoSmall,
+                                    color = TunerColors.textMuted,
+                                )
+                            }
+                        }
+                    }
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(4.dp),

@@ -119,6 +119,7 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.shizuku.api)
   implementation(libs.shizuku.provider)
+  implementation("com.sinasamaki:chroma-dial:1.0.0-Alpha12")
   // libsu removed for strictly non-root build
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
