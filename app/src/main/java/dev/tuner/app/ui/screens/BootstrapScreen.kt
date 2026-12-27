@@ -86,7 +86,7 @@ fun BootstrapScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(TunerColors.bg)
+            .background(androidx.compose.ui.graphics.Color.Transparent)
             .testTag("screen_bootstrap"),
         contentAlignment = Alignment.TopCenter,
     ) {

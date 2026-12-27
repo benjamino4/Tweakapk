@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -64,7 +65,7 @@ fun SettingsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(TunerColors.bg)
+            .background(Color.Transparent)
             .verticalScroll(rememberScrollState())
             .padding(12.dp)
             .testTag("screen_settings"),
@@ -72,16 +73,25 @@ fun SettingsScreen(
     ) {
         // Behavior toggles
         Panel(
-            backgroundColor = TunerColors.surface,
-            borderColor = TunerColors.line,
             contentPadding = 10.dp,
+            glow = prefs.lowRamMode,
+            glowColor = TunerColors.warn,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeader(title = "PREFERENCES")
+                SectionHeader(title = "PERFORMANCE & PREFERENCES")
+
+                SettingToggleRow(
+                    title = "LOW RAM MODE",
+                    subtitle = "Disables glass gradients, dot-grid, glows, and pulse animations (best for 2GB RAM).",
+                    checked = prefs.lowRamMode,
+                    onToggle = appSettings::setLowRamMode,
+                    testTag = "settings_low_ram_toggle",
+                )
+                HairlineDivider(color = TunerColors.line.copy(alpha = 0.6f))
 
                 SettingToggleRow(
                     title = "EXPERT MODE",
-                    subtitle = "Unlock confirm-gated shell commands (non-root Shizuku/ADB only).",
+                    subtitle = "Unlock confirm-gated shell commands via Shizuku/ADB.",
                     checked = expertMode,
                     onToggle = safety::setExpertMode,
                     testTag = "settings_expert_toggle",
@@ -127,8 +137,6 @@ fun SettingsScreen(
 
         // Permissions & System Shortcuts
         Panel(
-            backgroundColor = TunerColors.surface,
-            borderColor = TunerColors.line,
             contentPadding = 10.dp,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -238,10 +246,8 @@ fun SettingsScreen(
             }
         }
 
-        // About, Tier Legend (non-root), Compliance, and Reset All Data
+        // About, Tier Legend, Compliance, and Reset All Data
         Panel(
-            backgroundColor = TunerColors.surface,
-            borderColor = TunerColors.line,
             contentPadding = 10.dp,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

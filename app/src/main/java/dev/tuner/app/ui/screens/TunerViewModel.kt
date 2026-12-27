@@ -186,7 +186,7 @@ class TunerViewModel(
                     showError("BLOCKED ${descriptor.key}: ${res.reason}")
                 }
                 is WriteResult.ExportLogged -> {
-                    showError("EXPORT_MODE: logged ${res.command}")
+                    showError("SHIZUKU_OFFLINE: connect Shizuku to apply.")
                 }
             }
             rebuildKnobs()
@@ -249,7 +249,7 @@ class TunerViewModel(
             val stockFloat = stock[spec.id]?.toFloatOrNull()
             val enabled = !isExport && desc != null && desc.writable
             val reason = when {
-                isExport -> "EXPORT_MODE"
+                isExport -> "SHIZUKU_OFFLINE"
                 desc == null -> "NOT_ENUMERATED"
                 !desc.writable -> desc.unsupportedReason ?: "READ_ONLY"
                 else -> null

@@ -445,7 +445,7 @@ private fun HeadLevelCard(
                         color = TunerColors.textMuted,
                     )
                     MonoText(
-                        text = "Non-root: scripted gestures only. Live finger clamp needs root.",
+                        text = "Scripted gestures only — live finger clamp is not supported.",
                         style = TunerType.monoSmall,
                         color = TunerColors.textMuted.copy(alpha = 0.7f),
                     )
@@ -454,7 +454,7 @@ private fun HeadLevelCard(
                     checked = false,
                     enabled = false,
                     onCheckedChange = {},
-                    contentDescriptionText = "Live finger clamp unavailable without root",
+                    contentDescriptionText = "Live finger clamp unavailable",
                 )
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

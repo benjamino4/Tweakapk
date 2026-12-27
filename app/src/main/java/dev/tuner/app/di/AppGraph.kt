@@ -28,6 +28,8 @@ data class SystemStatusState(
     val activeProfile: String = "NONE",
     val dirtyKeyCount: Int = 0,
     val lastCommandStatus: String = "IDLE",
+    val lastCommand: String = "shizuku probe",
+    val lastCommandOutput: String = "IDLE",
 )
 
 /**
@@ -102,6 +104,15 @@ object AppGraph {
                     )
                 }
                 refreshCapabilities(hasShizuku = adbConnected)
+            },
+            onCommandLogged = { cmd, output ->
+                val cleanCmd = cmd.replace('\n', ' ').trim().take(72)
+                updateSystemStatus { current ->
+                    current.copy(
+                        lastCommand = cleanCmd,
+                        lastCommandOutput = output.take(72),
+                    )
+                }
             },
         )
     }

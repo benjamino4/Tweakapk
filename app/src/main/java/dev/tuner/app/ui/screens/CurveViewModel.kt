@@ -654,7 +654,7 @@ class CurveViewModel(
     private fun writeFailureReason(result: WriteResult): String = when (result) {
         is WriteResult.Failed -> result.reason
         is WriteResult.Blocked -> result.reason
-        is WriteResult.ExportLogged -> "EXPORT_MODE"
+        is WriteResult.ExportLogged -> "SHIZUKU_OFFLINE"
         is WriteResult.Success -> "OK"
     }
 

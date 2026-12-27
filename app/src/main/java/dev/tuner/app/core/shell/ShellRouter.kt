@@ -34,6 +34,7 @@ class ShellRouter(
         adbConnected: Boolean,
         lastCommandStatus: String?,
     ) -> Unit = { _, _, _ -> },
+    private val onCommandLogged: (command: String, output: String) -> Unit = { _, _ -> },
 ) {
     private val probeMutex = Mutex()
 
@@ -101,7 +102,7 @@ class ShellRouter(
         val result = activeBackend.exec(cmd)
         val tier = activeBackend.tier()
         val label = when {
-            tier == ShellTier.EXPORT -> "EXPORT(-1)"
+            tier == ShellTier.EXPORT -> "SHIZUKU_OFFLINE"
             result.isSuccess -> "OK(0) ${result.durationMs}ms"
             else -> "ERR(${result.exitCode}) ${result.durationMs}ms"
         }
@@ -110,6 +111,7 @@ class ShellRouter(
             _routerState.value.shizukuStatus == ShizukuStatus.GRANTED,
             label,
         )
+        onCommandLogged(cmd, summarizeOutput(tier, result))
         result
     }
 
@@ -117,7 +119,7 @@ class ShellRouter(
         val result = activeBackend.exec(cmd, timeoutMs)
         val tier = activeBackend.tier()
         val label = when {
-            tier == ShellTier.EXPORT -> "EXPORT(-1)"
+            tier == ShellTier.EXPORT -> "SHIZUKU_OFFLINE"
             result.isSuccess -> "OK(0) ${result.durationMs}ms"
             else -> "ERR(${result.exitCode}) ${result.durationMs}ms"
         }
@@ -126,6 +128,7 @@ class ShellRouter(
             _routerState.value.shizukuStatus == ShizukuStatus.GRANTED,
             label,
         )
+        onCommandLogged(cmd, summarizeOutput(tier, result))
         result
     }
 
@@ -136,7 +139,7 @@ class ShellRouter(
         val result = activeBackend.execStreaming(cmd, onLine)
         val tier = activeBackend.tier()
         val label = when {
-            tier == ShellTier.EXPORT -> "EXPORT(-1)"
+            tier == ShellTier.EXPORT -> "SHIZUKU_OFFLINE"
             result.isSuccess -> "OK(0) ${result.durationMs}ms"
             else -> "ERR(${result.exitCode}) ${result.durationMs}ms"
         }
@@ -145,7 +148,18 @@ class ShellRouter(
             _routerState.value.shizukuStatus == ShizukuStatus.GRANTED,
             label,
         )
+        onCommandLogged(cmd, summarizeOutput(tier, result))
         return result
+    }
+
+    private fun summarizeOutput(tier: ShellTier, result: ShellResult): String {
+        if (tier == ShellTier.EXPORT) return "SHIZUKU_OFFLINE"
+        if (result.isSuccess) {
+            val line = result.stdout.trim().lineSequence().firstOrNull()?.take(48).orEmpty()
+            return if (line.isNotEmpty()) "OK · $line" else "OK (0) ${result.durationMs}ms"
+        }
+        val err = result.stderr.trim().lineSequence().firstOrNull()?.take(48).orEmpty()
+        return if (err.isNotEmpty()) "FAILED: $err" else "FAILED (exit ${result.exitCode})"
     }
 
     fun stream(cmd: String): Flow<String> {

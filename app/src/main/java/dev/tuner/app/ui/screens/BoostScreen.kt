@@ -72,15 +72,14 @@ fun BoostScreen(
             .testTag("boost_screen"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (!isOnline) {
-            SensiOfflineBanner()
-        }
-
         // Detected Free Fire package + master GAME BOOST / RESTORE ALL
-        Panel(borderColor = if (state.ffDetectedLive) TunerColors.accent.copy(alpha = 0.7f) else TunerColors.line) {
+        Panel(
+            borderColor = if (state.ffDetectedLive) TunerColors.accent.copy(alpha = 0.7f) else TunerColors.line,
+            glow = state.ffDetectedLive,
+        ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeader(
-                    title = "TARGET GAME & MASTER BOOST",
+                    title = "MASTER",
                     trailing = {
                         MonoText(
                             text = if (state.checkingStates) "SYNCING..." else if (state.ffDetectedLive) "DETECTED" else "DEFAULT",
@@ -186,7 +185,7 @@ fun BoostScreen(
         // Section A: Game Priority
         Panel {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeader(title = "A) GAME PRIORITY")
+                SectionHeader(title = "GAME PRIORITY")
                 BoostEngine.GAME_PRIORITY_SPECS.forEachIndexed { idx, spec ->
                     BoostToggleRow(
                         spec = spec,
@@ -209,7 +208,7 @@ fun BoostScreen(
         // Section B: Performance
         Panel {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeader(title = "B) PERFORMANCE")
+                SectionHeader(title = "PERFORMANCE")
                 BoostEngine.PERF_SPECS.forEach { spec ->
                     BoostToggleRow(
                         spec = spec,
@@ -261,7 +260,7 @@ fun BoostScreen(
         // Section C: Freeze Heavy Background Services
         Panel {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeader(title = "C) FREEZE HEAVY BACKGROUND SERVICES")
+                SectionHeader(title = "FREEZE SERVICES")
                 MonoText(
                     text = "Temporarily disables RAM-heavy background apps. RESTORE ALL re-enables everything.",
                     style = TunerType.monoSmall,

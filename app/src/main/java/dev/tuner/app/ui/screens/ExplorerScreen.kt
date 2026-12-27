@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -70,6 +71,7 @@ import kotlin.math.roundToInt
 fun ExplorerScreen(
     viewModel: ExplorerViewModel,
     modifier: Modifier = Modifier,
+    onOpenBootstrap: () -> Unit = {},
 ) {
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
     val keys by viewModel.keys.collectAsStateWithLifecycle()
@@ -113,23 +115,24 @@ fun ExplorerScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(TunerColors.bg)
+            .background(Color.Transparent)
             .testTag("screen_explorer"),
     ) {
-        // Export Mode read-only banner
+        // Shizuku offline read-only banner
         if (ui.isExportMode) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(TunerColors.warn.copy(alpha = 0.12f))
                     .border(width = 1.dp, color = TunerColors.warn.copy(alpha = 0.55f))
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .clickable(onClick = onOpenBootstrap)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
                     .testTag("explorer_export_banner"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 MonoText(
-                    text = "EXPORT_MODE // READ-ONLY — connect Shizuku or Root to enumerate and write live keys.",
+                    text = "SHIZUKU OFFLINE — tap to unlock",
                     style = TunerType.monoSmall,
                     color = TunerColors.warn,
                     modifier = Modifier.weight(1f),
@@ -576,15 +579,15 @@ private fun ExplorerDetailListPane(
         when (selectedNode) {
             ExplorerNode.SysfsRoot -> {
                 EmptyReasonBlock(
-                    title = "SOURCE_UNAVAILABLE: NON_ROOT_BUILD",
-                    body = "Sysfs browsing is hidden in non-root builds.",
+                    title = "SOURCE_UNAVAILABLE: SHIZUKU_OFFLINE",
+                    body = "Sysfs browsing is unavailable in Shizuku/ADB mode.",
                 )
             }
 
             ExplorerNode.CmdServices -> {
                 if (services.isEmpty()) {
                     EmptyReasonBlock(
-                        title = if (isExportMode) "SOURCE_UNAVAILABLE: EXPORT_MODE" else "NO_SERVICES",
+                        title = if (isExportMode) "SOURCE_UNAVAILABLE: SHIZUKU_OFFLINE" else "NO_SERVICES",
                         body = repoError ?: "No services returned by `cmd -l`.",
                     )
                 } else {
@@ -612,7 +615,7 @@ private fun ExplorerDetailListPane(
             ExplorerNode.Overlays -> {
                 if (overlays.isEmpty()) {
                     EmptyReasonBlock(
-                        title = if (isExportMode) "SOURCE_UNAVAILABLE: EXPORT_MODE" else "NO_OVERLAYS",
+                        title = if (isExportMode) "SOURCE_UNAVAILABLE: SHIZUKU_OFFLINE" else "NO_OVERLAYS",
                         body = repoError ?: "No overlays returned by `cmd overlay list`.",
                     )
                 } else {
@@ -641,12 +644,12 @@ private fun ExplorerDetailListPane(
                 if (keys.isEmpty()) {
                     EmptyReasonBlock(
                         title = when {
-                            isExportMode -> "SOURCE_UNAVAILABLE: EXPORT_MODE"
+                            isExportMode -> "SOURCE_UNAVAILABLE: SHIZUKU_OFFLINE"
                             selectedNode == ExplorerNode.Quick -> "NO_FAVORITES"
                             else -> "NO_KEYS"
                         },
                         body = when {
-                            isExportMode -> "Live enumeration requires Shizuku or Root backend."
+                            isExportMode -> "Connect Shizuku to enumerate and write live keys."
                             selectedNode == ExplorerNode.Quick -> "Star keys from any namespace to pin them here."
                             else -> repoError ?: "No matching keys in this namespace."
                         },
@@ -867,9 +870,9 @@ private fun KeyDetailDialog(
                 if (!canEdit) {
                     MonoText(
                         text = when {
-                            isExportMode -> "READ_ONLY: EXPORT_MODE active."
+                            isExportMode -> "READ_ONLY: SHIZUKU_OFFLINE."
                             descriptor.unsupportedReason != null -> descriptor.unsupportedReason
-                            else -> "READ_ONLY: probe or elevate backend to write."
+                            else -> "READ_ONLY: probe Shizuku access to write."
                         },
                         style = TunerType.monoSmall,
                         color = TunerColors.warn,

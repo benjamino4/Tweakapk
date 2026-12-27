@@ -28,7 +28,7 @@ sealed interface ExplorerNode {
 
     data object SysfsRoot : ExplorerNode {
         override val id = "sysfs"
-        override val label = "sysfs (root)"
+        override val label = "sysfs (disabled)"
     }
 
     data object CmdServices : ExplorerNode {
@@ -91,7 +91,7 @@ class ExplorerViewModel(
             val enumerated = repository.enumerate()
             val tier = shellRouter.currentTier.value
             val msg = if (tier == ShellTier.EXPORT) {
-                "EXPORT_MODE: connect Shizuku or Root for live enumeration."
+                "SHIZUKU OFFLINE — tap to unlock live enumeration."
             } else {
                 "ENUMERATED ${enumerated.size} keys via ${tier.name}"
             }
@@ -168,7 +168,7 @@ class ExplorerViewModel(
                     }
                 }
                 is WriteResult.Blocked -> "BLOCKED: ${result.reason}"
-                is WriteResult.ExportLogged -> "EXPORT_MODE logged: ${result.command}"
+                is WriteResult.ExportLogged -> "SHIZUKU_OFFLINE: connect Shizuku to write."
             }
             _uiState.update { state ->
                 val updated = repository.keys.value.firstOrNull { it.id == descriptor.id }
@@ -197,7 +197,7 @@ class ExplorerViewModel(
                 is WriteResult.Success -> "RESTORED $id -> ${result.readBackValue ?: result.writtenValue}"
                 is WriteResult.Failed -> "RESTORE FAILED: ${result.reason}"
                 is WriteResult.Blocked -> "RESTORE BLOCKED: ${result.reason}"
-                is WriteResult.ExportLogged -> "EXPORT_MODE logged: ${result.command}"
+                is WriteResult.ExportLogged -> "SHIZUKU_OFFLINE: connect Shizuku to restore."
             }
             _uiState.update { state ->
                 val updated = repository.keys.value.firstOrNull { it.id == id }

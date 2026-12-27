@@ -160,6 +160,7 @@ fun SensiScreen(
 
     var batchStatus by remember { mutableStateOf<String?>(null) }
     var batchBusy by remember { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
 
     LaunchedEffect(isOnline) {
         if (isOnline) {
@@ -211,7 +212,7 @@ fun SensiScreen(
 
     fun applySingleSetting(spec: SensiSliderSpec, value: Float) {
         if (!isOnline) {
-            results[spec.id] = "BACKEND OFFLINE — start Shizuku"
+            results[spec.id] = "SHIZUKU OFFLINE — tap banner to unlock"
             return
         }
         val rounded = value.roundToInt().toString()
@@ -239,7 +240,7 @@ fun SensiScreen(
 
     fun applyDpi(targetDpi: Int) {
         if (!isOnline) {
-            dpiResult = "BACKEND OFFLINE — start Shizuku"
+            dpiResult = "SHIZUKU OFFLINE — tap banner to unlock"
             return
         }
         scope.launch {
@@ -288,7 +289,7 @@ fun SensiScreen(
 
     fun applyAnimScale(half: Boolean) {
         if (!isOnline) {
-            animResult = "BACKEND OFFLINE — start Shizuku"
+            animResult = "SHIZUKU OFFLINE — tap banner to unlock"
             return
         }
         val target = if (half) "0.5" else "1.0"
@@ -327,7 +328,7 @@ fun SensiScreen(
                         }
                         is WriteResult.Failed -> failureReason = res.reason
                         is WriteResult.Blocked -> failureReason = res.reason
-                        is WriteResult.ExportLogged -> failureReason = "EXPORT_MODE"
+                        is WriteResult.ExportLogged -> failureReason = "SHIZUKU_OFFLINE"
                     }
                 }
                 if (failureReason == null) {
@@ -350,15 +351,11 @@ fun SensiScreen(
             .testTag("sensi_screen"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (!isOnline) {
-            SensiOfflineBanner()
-        }
-
         // Top quick actions: APPLY ALL / RESET STOCK
-        Panel {
+        Panel(glow = isOnline) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeader(
-                    title = "SENSITIVITY CONTROLS",
+                    title = "TOUCH & AIM",
                     trailing = {
                         MonoText(
                             text = if (isOnline) "LIVE" else "OFFLINE",
@@ -446,15 +443,21 @@ fun SensiScreen(
             }
         }
 
-        // Core rotary knob controls (Pointer Speed, Touch Slop, Long Press Delay)
-        SENSI_SPECS.forEach { spec ->
+        // Primary rotary dial controls (Pointer Speed, Drag Start / Touch Slop)
+        val primarySpecs = remember { SENSI_SPECS.filter { it.key != "long_press_timeout" } }
+        val extraSpecs = remember { SENSI_SPECS.filter { it.key == "long_press_timeout" } }
+
+        primarySpecs.forEach { spec ->
             val currentVal = drafts[spec.id] ?: spec.defaultValue
             val stockVal = stockSnapshot[spec.id]?.toFloatOrNull()
             val statusText = results[spec.id]
             val isBusy = busyKeys[spec.id] == true
-            val disabledReason = if (!isOnline) "Start Shizuku to edit" else null
+            val disabledReason = if (!isOnline) "Shizuku offline — tap banner" else null
 
-            Panel(modifier = Modifier.testTag("sensi_card_${spec.key}")) {
+            Panel(
+                glow = isOnline && !isBusy,
+                modifier = Modifier.testTag("sensi_card_${spec.key}"),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -697,63 +700,148 @@ fun SensiScreen(
             }
         }
 
-        // UI Animation Scale (0.5x / 1.0x large rectangular buttons)
-        Panel(modifier = Modifier.testTag("sensi_card_anim")) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    MonoText(
-                        text = "UI ANIMATION SCALE",
-                        style = TunerType.value13,
-                        color = TunerColors.textPrimary,
-                    )
-                    if (animBusy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 1.5.dp,
-                            color = TunerColors.accent,
+        // Expandable MORE section for Long Press Delay & UI Animation Scale
+        TunerButton(
+            label = if (showMore) "[ - LESS ]" else "[ + MORE: LONG PRESS & ANIMATIONS ]",
+            accent = showMore,
+            onClick = { showMore = !showMore },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("sensi_more_toggle"),
+        )
+
+        if (showMore) {
+            extraSpecs.forEach { spec ->
+                val currentVal = drafts[spec.id] ?: spec.defaultValue
+                val stockVal = stockSnapshot[spec.id]?.toFloatOrNull()
+                val statusText = results[spec.id]
+                val isBusy = busyKeys[spec.id] == true
+                Panel(modifier = Modifier.testTag("sensi_card_${spec.key}")) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MonoText(
+                                text = spec.label.uppercase(),
+                                style = TunerType.value13,
+                                color = TunerColors.textPrimary,
+                            )
+                            if (isBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 1.5.dp,
+                                    color = TunerColors.accent,
+                                )
+                            } else {
+                                TierChip(tier = spec.tier)
+                            }
+                        }
+                        MonoText(
+                            text = spec.effectLine,
+                            style = TunerType.monoSmall,
+                            color = TunerColors.textMuted,
                         )
-                    } else {
-                        TierChip(tier = KeyTier.REAL)
+                        HairSlider(
+                            value = currentVal,
+                            range = spec.min..spec.max,
+                            onValueChange = { v -> drafts[spec.id] = v },
+                            defaultValue = spec.defaultValue,
+                            enabled = isOnline && !isBusy,
+                            isInteger = true,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MonoText(
+                                text = "NOW: ${currentVal.roundToInt()}${spec.unit}" +
+                                    if (stockVal != null) " · STK:${stockVal.roundToInt()}" else "",
+                                style = TunerType.monoSmall,
+                                color = TunerColors.accent,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TunerButton(
+                                label = "SET",
+                                enabled = isOnline && !isBusy,
+                                onClick = { applySingleSetting(spec, currentVal) },
+                            )
+                        }
+                        statusText?.let { feedback ->
+                            MonoText(
+                                text = feedback,
+                                style = TunerType.monoSmall,
+                                color = when {
+                                    feedback.startsWith("OK") -> TunerColors.accent
+                                    feedback.startsWith("FAILED") -> TunerColors.danger
+                                    else -> TunerColors.warn
+                                },
+                            )
+                        }
                     }
                 }
-                MonoText(
-                    text = "0.5x makes menus and scope transitions snappier on 2GB RAM.",
-                    style = TunerType.monoSmall,
-                    color = TunerColors.textMuted,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    RectOptionButton(
-                        label = "0.5x FAST",
-                        active = animScaleHalf,
-                        enabled = isOnline && !animBusy,
-                        onClick = { applyAnimScale(true) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("anim_half_button"),
-                    )
-                    RectOptionButton(
-                        label = "1.0x STOCK",
-                        active = !animScaleHalf,
-                        enabled = isOnline && !animBusy,
-                        onClick = { applyAnimScale(false) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("anim_stock_button"),
-                    )
-                }
-                animResult?.let { msg ->
+            }
+
+            // UI Animation Scale (0.5x / 1.0x)
+            Panel(modifier = Modifier.testTag("sensi_card_anim")) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MonoText(
+                            text = "UI ANIMATION SCALE",
+                            style = TunerType.value13,
+                            color = TunerColors.textPrimary,
+                        )
+                        if (animBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 1.5.dp,
+                                color = TunerColors.accent,
+                            )
+                        } else {
+                            TierChip(tier = KeyTier.REAL)
+                        }
+                    }
                     MonoText(
-                        text = msg,
+                        text = "0.5x makes menus and scope transitions snappier on 2GB RAM.",
                         style = TunerType.monoSmall,
-                        color = if (msg.startsWith("OK")) TunerColors.accent else TunerColors.danger,
+                        color = TunerColors.textMuted,
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        RectOptionButton(
+                            label = "0.5x FAST",
+                            active = animScaleHalf,
+                            enabled = isOnline && !animBusy,
+                            onClick = { applyAnimScale(true) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("anim_half_button"),
+                        )
+                        RectOptionButton(
+                            label = "1.0x STOCK",
+                            active = !animScaleHalf,
+                            enabled = isOnline && !animBusy,
+                            onClick = { applyAnimScale(false) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("anim_stock_button"),
+                        )
+                    }
+                    animResult?.let { msg ->
+                        MonoText(
+                            text = msg,
+                            style = TunerType.monoSmall,
+                            color = if (msg.startsWith("OK")) TunerColors.accent else TunerColors.danger,
+                        )
+                    }
                 }
             }
         }
@@ -925,7 +1013,7 @@ internal fun SensiOfflineBanner() {
             .testTag("offline_start_shizuku_banner"),
     ) {
         MonoText(
-            text = "BACKEND OFFLINE — start Shizuku",
+            text = "SHIZUKU OFFLINE — tap to unlock",
             style = TunerType.label11,
             color = TunerColors.warn,
         )
@@ -942,18 +1030,18 @@ internal fun RectOptionButton(
 ) {
     val shape = RoundedCornerShape(2.dp)
     val bg = when {
-        !enabled -> TunerColors.surface
-        active -> TunerColors.accent
-        else -> TunerColors.bg
+        !enabled -> TunerColors.bg.copy(alpha = 0.55f)
+        active -> TunerColors.accent.copy(alpha = 0.14f)
+        else -> TunerColors.surface
     }
     val border = when {
-        !enabled -> TunerColors.line.copy(alpha = 0.5f)
+        !enabled -> TunerColors.line.copy(alpha = 0.45f)
         active -> TunerColors.accent
         else -> TunerColors.line
     }
     val fg: Color = when {
         !enabled -> TunerColors.textMuted.copy(alpha = 0.5f)
-        active -> TunerColors.bg
+        active -> TunerColors.accent
         else -> TunerColors.textPrimary
     }
     Box(

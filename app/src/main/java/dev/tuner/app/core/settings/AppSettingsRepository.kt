@@ -14,6 +14,7 @@ data class AppSettings(
     val notificationsEnabled: Boolean = true,
     val hapticsEnabled: Boolean = true,
     val circleWizardDone: Boolean = false,
+    val lowRamMode: Boolean = false,
 )
 
 /**
@@ -39,6 +40,7 @@ class AppSettingsRepository(
     fun setNotificationsEnabled(enabled: Boolean) = update { it.copy(notificationsEnabled = enabled) }
     fun setHapticsEnabled(enabled: Boolean) = update { it.copy(hapticsEnabled = enabled) }
     fun setCircleWizardDone(done: Boolean) = update { it.copy(circleWizardDone = done) }
+    fun setLowRamMode(enabled: Boolean) = update { it.copy(lowRamMode = enabled) }
 
     private fun load(): AppSettings {
         val f = file ?: return AppSettings()

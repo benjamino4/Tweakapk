@@ -122,7 +122,7 @@ class RegistryRepository(
         val backend = backendProvider()
         val tier = tierProvider()
         if (tier == ShellTier.EXPORT) {
-            _lastError.value = "EXPORT_MODE: read-only, connect Shizuku to enumerate live keys."
+            _lastError.value = "SHIZUKU_OFFLINE: connect Shizuku to enumerate live keys."
             _keys.value = emptyList()
             _cmdServices.value = emptyList()
             _overlays.value = emptyList()
@@ -307,18 +307,18 @@ class RegistryRepository(
 
         if (tier == ShellTier.EXPORT) {
             backend.exec(writeCmd)
-            recordWriteAudit(d.id, writeCmd, false, d.currentValue, value, "EXPORT_LOGGED", writeCmd, "EXPORT_MODE")
+            recordWriteAudit(d.id, writeCmd, false, d.currentValue, value, "OFFLINE", writeCmd, "SHIZUKU_OFFLINE")
             return@withContext WriteResult.ExportLogged(d.id, writeCmd)
         }
 
         if (d.isReadOnlyProp) {
-            val reason = "READ_ONLY_PROP: ${d.key} is read-only in non-root builds."
+            val reason = "READ_ONLY_PROP: ${d.key} is read-only via Shizuku/ADB."
             recordWriteAudit(d.id, writeCmd, false, d.currentValue, value, "BLOCKED", reason, reason)
             return@withContext WriteResult.Blocked(d.id, reason)
         }
 
         if (d.namespace == "prop") {
-            val reason = "NON_ROOT_BLOCKED: setprop is disabled in non-root builds."
+            val reason = "READ_ONLY: setprop is disabled in Shizuku/ADB mode."
             recordWriteAudit(d.id, writeCmd, false, d.currentValue, value, "BLOCKED", reason, reason)
             return@withContext WriteResult.Blocked(d.id, reason)
         }

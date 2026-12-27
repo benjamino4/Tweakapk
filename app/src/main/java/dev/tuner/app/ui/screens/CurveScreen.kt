@@ -81,7 +81,7 @@ private val DPI_PRESETS = listOf(
 )
 
 private const val XY_HONEST_NOTE =
-    "Non-root: X/Y gains apply to scripted drag/swipe playback only. They do not reshape your real finger movement live. Live finger X/Y filtering requires root (not included)."
+    "Scripted gestures only: X/Y gains apply to scripted drag/swipe playback. They do not reshape your real finger movement live."
 
 @Composable
 fun CurveScreen(
@@ -113,9 +113,6 @@ fun CurveScreen(
             .testTag("screen_curve"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (!isOnline) {
-            SensiOfflineBanner()
-        }
 
         // Feedback strip
         (ui.errorMessage ?: ui.statusMessage)?.let { msg ->

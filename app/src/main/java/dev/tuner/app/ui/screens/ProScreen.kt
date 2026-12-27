@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -31,6 +32,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.tuner.app.di.AppGraph
 import dev.tuner.app.ui.components.HairlineDivider
 import dev.tuner.app.ui.components.MonoText
+import dev.tuner.app.ui.theme.LocalLowRamMode
 import dev.tuner.app.ui.theme.TunerColors
 import dev.tuner.app.ui.theme.TunerType
 
@@ -45,21 +47,23 @@ enum class ProSubTab(val label: String, val testTag: String) {
 @Composable
 fun ProScreen(
     modifier: Modifier = Modifier,
+    onOpenBootstrap: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val lowRam = LocalLowRamMode.current
     var selectedTab by rememberSaveable { mutableStateOf(ProSubTab.EXPLORER) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(TunerColors.bg)
+            .background(Color.Transparent)
             .testTag("screen_pro"),
     ) {
-        // Horizontal sub-tab strip
+        // Bracketed glass sub-tab strip: [EXPLORER] [SHELL] [PROFILES] [SETTINGS] [AUDIT]
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(TunerColors.surface)
+                .background(if (lowRam) TunerColors.surfaceSolid else TunerColors.bg.copy(alpha = 0.65f))
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -71,7 +75,8 @@ fun ProScreen(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .background(
-                            if (active) TunerColors.accent else TunerColors.bg,
+                            if (active) TunerColors.accent.copy(alpha = 0.14f)
+                            else if (lowRam) TunerColors.surfaceSolid else TunerColors.surface,
                             shape,
                         )
                         .border(
@@ -83,14 +88,14 @@ fun ProScreen(
                             role = Role.Tab,
                             onClick = { selectedTab = tab },
                         )
-                        .padding(horizontal = 12.dp)
+                        .padding(horizontal = 10.dp)
                         .testTag(tab.testTag),
                     contentAlignment = Alignment.Center,
                 ) {
                     MonoText(
-                        text = tab.label,
+                        text = "[${tab.label}]",
                         style = TunerType.label11,
-                        color = if (active) TunerColors.bg else TunerColors.textPrimary,
+                        color = if (active) TunerColors.accent else TunerColors.textMuted,
                         maxLines = 1,
                     )
                 }
@@ -112,7 +117,10 @@ fun ProScreen(
                             }
                         },
                     )
-                    ExplorerScreen(viewModel = explorerVm)
+                    ExplorerScreen(
+                        viewModel = explorerVm,
+                        onOpenBootstrap = onOpenBootstrap,
+                    )
                 }
                 ProSubTab.SHELL -> {
                     val shellVm: ShellViewModel = viewModel(

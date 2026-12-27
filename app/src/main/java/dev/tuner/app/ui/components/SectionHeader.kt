@@ -26,11 +26,21 @@ fun SectionHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            MonoText(
-                text = title.uppercase(),
-                style = TunerType.label11,
-                color = TunerColors.textMuted,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                MonoText(
+                    text = ">",
+                    style = TunerType.label11,
+                    color = TunerColors.accent,
+                )
+                MonoText(
+                    text = title.uppercase(),
+                    style = TunerType.label11,
+                    color = TunerColors.textPrimary,
+                )
+            }
             if (trailing != null) {
                 trailing()
             }
