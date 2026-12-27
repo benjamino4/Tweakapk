@@ -8,7 +8,7 @@ enum class StreamKind {
 }
 
 /**
- * Unified shell execution contract across Shizuku, Root (libsu), and Export backends.
+ * Unified shell execution contract across Shizuku and Export backends.
  */
 interface ShellBackend {
     suspend fun isAvailable(): Boolean

@@ -27,13 +27,11 @@ class Phase86Test {
                 wizardDone = true,
             ),
         )
-        var rootOnline = false
         var shizukuOnline = false
         var nowMs = 1000L
 
         val mgr = UnlockManager(
             store = store,
-            rootProbe = { rootOnline },
             shizukuProbe = { shizukuOnline },
             shizukuInstalledCheck = { true },
             shizukuStartOnBootCheck = { false },
@@ -48,47 +46,27 @@ class Phase86Test {
         assertEquals(UnlockManager.OFFLINE_BANNER_TEXT, offline.offlineBannerMessage)
         assertEquals(LaunchDestination.MAIN_WITH_OFFLINE_BANNER, mgr.launchDestination(offline))
 
-        // 2) Shizuku comes online -> granted & persisted with WIRELESS_PAIRING on API 34
+        // 2) Shizuku comes online -> granted & persisted with WIRELESS_PAIRING on API 34, bootPersistent=false
         shizukuOnline = true
         nowMs = 2000L
         val shizuku = mgr.probe()
         assertTrue(shizuku.granted)
+        assertFalse(shizuku.bootPersistent)
         assertEquals(ShellTier.SHIZUKU, shizuku.tier)
         assertEquals(BootstrapMethod.WIRELESS_PAIRING, shizuku.bootstrapMethod)
         assertNull(shizuku.offlineBannerMessage)
         assertEquals(LaunchDestination.MAIN_UI, mgr.launchDestination(shizuku))
-
-        // 3) Root becomes live -> auto-upgrades to ROOT & bootPersistent=true forever
-        rootOnline = true
-        nowMs = 3000L
-        val root = mgr.probe()
-        assertTrue(root.granted)
-        assertTrue(root.bootPersistent)
-        assertEquals(ShellTier.ROOT, root.tier)
-        assertEquals(BootstrapMethod.ROOT, root.bootstrapMethod)
-        assertEquals(3000L, store.read().unlockLastGrantedAt)
+        assertEquals(2000L, store.read().unlockLastGrantedAt)
     }
 
     @Test
-    fun bootCompletedHandlesRootShizukuInstalledOfflineAndNoBackend() = runBlocking {
+    fun bootCompletedHandlesShizukuInstalledOfflineLiveAndNoBackend() = runBlocking {
         var notifCount = 0
         val store = InMemoryUnlockStore()
 
-        // Case A: Root available -> AUTO_GRANTED, zero notification
-        val rootMgr = UnlockManager(
-            store = store,
-            rootProbe = { true },
-            shizukuProbe = { false },
-            shizukuInstalledCheck = { false },
-            postOfflineNotification = { notifCount++ },
-        )
-        assertEquals(BootAction.AUTO_GRANTED, rootMgr.onBootCompleted())
-        assertEquals(0, notifCount)
-
-        // Case B: Shizuku installed + offline -> NOTIFY_SHIZUKU_RESTART + posts notification
+        // Case A: Shizuku installed + offline -> NOTIFY_SHIZUKU_RESTART + posts notification
         val offlineShizukuMgr = UnlockManager(
             store = store,
-            rootProbe = { false },
             shizukuProbe = { false },
             shizukuInstalledCheck = { true },
             postOfflineNotification = { notifCount++ },
@@ -96,23 +74,21 @@ class Phase86Test {
         assertEquals(BootAction.NOTIFY_SHIZUKU_RESTART, offlineShizukuMgr.onBootCompleted())
         assertEquals(1, notifCount)
 
-        // Case C: Shizuku already started on boot -> AUTO_GRANTED
+        // Case B: Shizuku already started on boot -> AUTO_GRANTED (bootPersistent still false on non-root)
         val liveShizukuMgr = UnlockManager(
             store = store,
-            rootProbe = { false },
             shizukuProbe = { true },
             shizukuInstalledCheck = { true },
             shizukuStartOnBootCheck = { true },
             postOfflineNotification = { notifCount++ },
         )
         assertEquals(BootAction.AUTO_GRANTED, liveShizukuMgr.onBootCompleted())
-        assertTrue(liveShizukuMgr.state.value.bootPersistent)
+        assertFalse(liveShizukuMgr.state.value.bootPersistent)
         assertEquals(1, notifCount)
 
-        // Case D: Neither installed nor rooted -> NONE
+        // Case C: Shizuku not installed -> NONE
         val noneMgr = UnlockManager(
             store = store,
-            rootProbe = { false },
             shizukuProbe = { false },
             shizukuInstalledCheck = { false },
             postOfflineNotification = { notifCount++ },
@@ -128,7 +104,6 @@ class Phase86Test {
         // Session 1: complete wizards and grant Shizuku on API 28 (PC command path)
         val session1 = UnlockManager(
             store = backingStore,
-            rootProbe = { false },
             shizukuProbe = { true },
             shizukuInstalledCheck = { true },
             clockMs = { 5555L },
@@ -141,7 +116,6 @@ class Phase86Test {
         // Simulated process restart: new UnlockManager instance reading the same store
         val session2 = UnlockManager(
             store = backingStore,
-            rootProbe = { false },
             shizukuProbe = { false },
             shizukuInstalledCheck = { true },
             apiLevelProvider = { 28 },
@@ -164,7 +138,6 @@ class Phase86Test {
     fun firstRunLaunchRoutesToWizardBeforeWizardDone() = runBlocking {
         val mgr = UnlockManager(
             store = InMemoryUnlockStore(),
-            rootProbe = { false },
             shizukuProbe = { false },
             shizukuInstalledCheck = { false },
         )

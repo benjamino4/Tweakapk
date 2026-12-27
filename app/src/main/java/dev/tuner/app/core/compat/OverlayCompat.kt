@@ -50,4 +50,8 @@ object OverlayCompat {
         val lower = manufacturer.lowercase()
         return oemHints.entries.firstOrNull { lower.contains(it.key) }?.value
     }
+
+    fun overlayWindowType(): Int = overlayType()
+
+    fun oemHint(): String? = oemHintFor()
 }

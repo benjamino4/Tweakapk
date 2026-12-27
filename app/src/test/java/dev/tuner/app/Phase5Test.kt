@@ -42,7 +42,7 @@ class Phase5Test {
     }
 
     @Test
-    fun `safety filter blocks destructive commands and honors expert mode and root`() {
+    fun `safety filter blocks destructive and root-only commands and honors expert mode`() {
         val safety = Safety()
 
         assertTrue(safety.evaluate("settings get secure touch_slop", ShellTier.SHIZUKU) is SafetyVerdict.Allowed)
@@ -59,10 +59,16 @@ class Phase5Test {
         assertTrue(safety.evaluate("svc power reboot", ShellTier.SHIZUKU, expertModeEnabled = false) is SafetyVerdict.Blocked)
         assertTrue(safety.evaluate("cmd power set-mode extreme", ShellTier.SHIZUKU, expertModeEnabled = false) is SafetyVerdict.Blocked)
 
-        // setprop ro.* requires ROOT + expert mode
+        // Root-only commands are always blocked in non-root build
+        assertTrue(safety.evaluate("setprop ro.debuggable 1", ShellTier.SHIZUKU, expertModeEnabled = false) is SafetyVerdict.Blocked)
         assertTrue(safety.evaluate("setprop ro.debuggable 1", ShellTier.SHIZUKU, expertModeEnabled = true) is SafetyVerdict.Blocked)
-        assertTrue(safety.evaluate("setprop ro.debuggable 1", ShellTier.ROOT, expertModeEnabled = false) is SafetyVerdict.Blocked)
-        assertTrue(safety.evaluate("setprop ro.debuggable 1", ShellTier.ROOT, expertModeEnabled = true) is SafetyVerdict.RequiresConfirm)
+        assertTrue(safety.isRootOnly("setprop persist.sys.foo 1"))
+        assertTrue(safety.isRootOnly("su -c id"))
+        assertTrue(safety.isRootOnly("cat /sys/class/touchscreen/ts0/report_rate"))
+        assertTrue(safety.isRootOnly("mount -o remount,rw /"))
+        assertTrue(safety.isRootOnly("setenforce 0"))
+        assertTrue(safety.requiresAutoRevert("wm density 400"))
+        assertTrue(safety.requiresAutoRevert("wm size 1080x2400"))
     }
 
     @Test

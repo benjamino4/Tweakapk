@@ -56,6 +56,7 @@ fun InteractiveCurveCanvas(
     onMoveHandle: (Int, Boolean, Float, Float) -> Unit,
     onAddPoint: (Float, Float) -> Unit,
     modifier: Modifier = Modifier,
+    dragCurve: CurveModel? = null,
     height: Dp = 240.dp,
 ) {
     var dragTarget by remember { mutableStateOf<DragTarget?>(null) }
@@ -213,8 +214,24 @@ fun InteractiveCurveCanvas(
                 }
                 drawPath(
                     path = pp,
+                    color = TunerColors.textPrimary.copy(alpha = 0.55f),
+                    style = Stroke(width = 1.6.dp.toPx(), join = StrokeJoin.Round),
+                )
+            }
+
+            // Dashed DRAG curve (amber)
+            if (dragCurve != null) {
+                val dp = Path()
+                val samples = 64
+                for (i in 0..samples) {
+                    val x = i.toFloat() / samples
+                    val pt = toPx(x, dragCurve.evaluate(x))
+                    if (i == 0) dp.moveTo(pt.x, pt.y) else dp.lineTo(pt.x, pt.y)
+                }
+                drawPath(
+                    path = dp,
                     color = TunerColors.warn,
-                    style = Stroke(width = 2.dp.toPx(), join = StrokeJoin.Round),
+                    style = Stroke(width = 2.0.dp.toPx(), pathEffect = dashEffect, join = StrokeJoin.Round),
                 )
             }
 
@@ -233,7 +250,7 @@ fun InteractiveCurveCanvas(
                 )
             }
 
-            // Dashed target curve (primary accent)
+            // Solid SWIPE curve (primary accent)
             val targetPath = Path()
             val samples = 64
             for (i in 0..samples) {
@@ -244,7 +261,7 @@ fun InteractiveCurveCanvas(
             drawPath(
                 path = targetPath,
                 color = TunerColors.accent,
-                style = Stroke(width = 2.2.dp.toPx(), pathEffect = dashEffect, join = StrokeJoin.Round),
+                style = Stroke(width = 2.4.dp.toPx(), join = StrokeJoin.Round),
             )
 
             // Bezier handles and control points

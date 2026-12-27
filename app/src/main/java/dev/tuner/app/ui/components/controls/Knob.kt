@@ -28,7 +28,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.tuner.app.core.registry.KeyTier
 import dev.tuner.app.ui.components.MonoText
+import dev.tuner.app.ui.components.TierChip
 import dev.tuner.app.ui.theme.TunerColors
 import dev.tuner.app.ui.theme.TunerType
 import kotlin.math.PI
@@ -56,6 +58,8 @@ fun Knob(
     label: String = "",
     unitSuffix: String = "",
     hapticsEnabled: Boolean = true,
+    tier: KeyTier? = null,
+    reason: String? = null,
 ) {
     val span = (range.endInclusive - range.start).coerceAtLeast(0.0001f)
     val fraction = ((value - range.start) / span).coerceIn(0f, 1f)
@@ -259,6 +263,26 @@ fun Knob(
                 style = TunerType.monoSmall,
                 color = TunerColors.textMuted,
             )
+        }
+
+        if (tier != null || (!enabled && !reason.isNullOrBlank())) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (tier != null) {
+                    TierChip(tier = tier)
+                }
+                if (!enabled && !reason.isNullOrBlank()) {
+                    MonoText(
+                        text = reason,
+                        style = TunerType.monoSmall,
+                        color = TunerColors.textMuted,
+                        maxLines = 2,
+                    )
+                }
+            }
         }
     }
 }

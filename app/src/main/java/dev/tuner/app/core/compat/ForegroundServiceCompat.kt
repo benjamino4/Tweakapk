@@ -36,4 +36,11 @@ object ForegroundServiceCompat {
             runCatching { service.startForeground(notificationId, notification) }
         }
     }
+
+    fun startForeground(service: Service, notificationId: Int, notification: Notification) {
+        startForegroundCompat(service, notificationId, notification)
+    }
+
+    fun manifestType(apiLevel: Int = Build.VERSION.SDK_INT): String =
+        if (apiLevel >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) "specialUse" else "dataSync"
 }

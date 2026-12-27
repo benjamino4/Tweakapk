@@ -18,7 +18,6 @@ data class LockCircle(
     val bandMode: BandMode = BandMode.CLAMP,
     val edgeBehavior: EdgeBehavior = EdgeBehavior.HOLD,
     val engageOn: EngageOn = EngageOn.RELEASE,
-    val tapThrough: Boolean = false,
     val returnMs: Int = 120,
     val holdMs: Int = 600,
     val visibleInGame: Boolean = true,
@@ -47,7 +46,6 @@ fun toHeadLevelLock(
         bandMode = circle.bandMode,
         edgeBehavior = circle.edgeBehavior,
         engageOn = circle.engageOn,
-        tapThrough = circle.tapThrough,
         returnMs = circle.returnMs.coerceIn(16, 800),
         holdMs = circle.holdMs.coerceIn(0, 5000),
         boundProfileId = circle.boundProfileId,
@@ -90,3 +88,37 @@ fun hasFingerprintMismatch(
     if (circle.deviceFingerprint.isBlank() || circle.deviceFingerprint == "0x0@0") return false
     return circle.deviceFingerprint != fingerprint(screenW, screenH, density)
 }
+
+object LockCircleMath {
+    fun fingerprint(w: Int, h: Int, density: Float): String =
+        "${w}x${h}@${"%.2f".format(java.util.Locale.US, density)}"
+
+    fun toHeadLevelLock(c: LockCircle, screenW: Int, screenH: Int): HeadLevelLock =
+        HeadLevelLock(
+            id = c.id,
+            name = "circle-${c.id}",
+            headY = c.centerY,
+            tolerance = c.radius,
+            centerX = c.centerX,
+            axisLock = c.axisLock,
+            bandMode = c.bandMode,
+            edgeBehavior = c.edgeBehavior,
+            engageOn = c.engageOn,
+            returnMs = c.returnMs,
+            holdMs = c.holdMs,
+            boundProfileId = c.boundProfileId,
+        )
+
+    fun reDerive(c: LockCircle, screenW: Int, screenH: Int, density: Float): LockCircle {
+        val fp = fingerprint(screenW, screenH, density)
+        return if (fp == c.deviceFingerprint) c
+        else c.copy(deviceFingerprint = fp)
+    }
+
+    fun centerPx(c: LockCircle, w: Int, h: Int): Pair<Float, Float> =
+        c.centerX * w to c.centerY * h
+
+    fun radiusPx(c: LockCircle, w: Int, h: Int): Float =
+        c.radius * minOf(w, h)
+}
+

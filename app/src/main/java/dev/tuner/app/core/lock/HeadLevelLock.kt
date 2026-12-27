@@ -35,7 +35,7 @@ enum class EngageOn(val label: String) {
 /**
  * Player-defined fixed head-level band lock.
  * Coordinates (headY, centerX, tolerance) are normalized [0..1] screen fractions.
- * Live finger clamping and tap-through require HOOK tier (external LSPosed module).
+ * Non-root build: executes scripted gestures and settings-level approximations only.
  */
 @Serializable
 data class HeadLevelLock(
@@ -49,7 +49,6 @@ data class HeadLevelLock(
     val bandMode: BandMode = BandMode.CLAMP,
     val edgeBehavior: EdgeBehavior = EdgeBehavior.HOLD,
     val engageOn: EngageOn = EngageOn.RELEASE,
-    val tapThrough: Boolean = false,
     val returnMs: Int = 120,
     val returnSamples: Int = 10,
     val holdRepeatMs: Int = 32,
@@ -149,7 +148,7 @@ class PointerScopeTracker {
         val inside = isInsideCombatZone(nx, ny, lock.centerX, lock.headY, lock.tolerance, margin)
         return if (inside) {
             clampedPointers += pointerId
-            val outY = if (lock.tapThrough) lock.headY.coerceIn(0f, 1f) else clampY(ny, lock, fingerDown = true)
+            val outY = clampY(ny, lock, fingerDown = true)
             val outX = clampX(nx, lock)
             outX to outY
         } else {
@@ -178,3 +177,26 @@ class PointerScopeTracker {
         clampedPointers.clear()
     }
 }
+
+object HeadLevelMath {
+    fun clampY(y: Float, lock: HeadLevelLock): Float {
+        val lo = (lock.headY - lock.tolerance).coerceIn(0f, 1f)
+        val hi = (lock.headY + lock.tolerance).coerceIn(0f, 1f)
+        return when (lock.bandMode) {
+            BandMode.CLAMP -> y.coerceIn(lo, hi)
+            BandMode.SNAP, BandMode.SNAP_HOLD -> y // allowed while finger down
+        }
+    }
+
+    fun clampX(x: Float, centerX: Float, radius: Float, lock: HeadLevelLock): Float {
+        if (lock.axisLock != AxisLockMode.BOTH && lock.axisLock != AxisLockMode.X_ONLY) return x
+        return x.coerceIn(centerX - radius, centerX + radius)
+    }
+
+    fun isInsideCircle(x: Float, y: Float, cx: Float, cy: Float, r: Float): Boolean {
+        val dx = x - cx
+        val dy = y - cy
+        return dx * dx + dy * dy <= r * r
+    }
+}
+

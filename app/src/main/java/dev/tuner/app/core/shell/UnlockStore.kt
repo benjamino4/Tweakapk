@@ -18,6 +18,7 @@ data class UnlockPersistedFlags(
     val unlockLastGrantedAt: Long = 0L,
     val wizardDone: Boolean = false,
     val circleWizardDone: Boolean = false,
+    val savedPcCommand: String = "",
 )
 
 /**
@@ -29,6 +30,7 @@ interface UnlockFlagStore {
     suspend fun saveUnlock(tier: ShellTier, granted: Boolean, method: BootstrapMethod, lastGrantedAt: Long)
     suspend fun setWizardDone(done: Boolean)
     suspend fun setCircleWizardDone(done: Boolean)
+    suspend fun savePcCommand(cmd: String) {}
 }
 
 class DataStoreUnlockStore(
@@ -42,6 +44,7 @@ class DataStoreUnlockStore(
         val KEY_UNLOCK_LAST_GRANTED_AT = longPreferencesKey("unlock_last_granted_at")
         val KEY_WIZARD_DONE = booleanPreferencesKey("wizard_done")
         val KEY_CIRCLE_WIZARD_DONE = booleanPreferencesKey("circle_wizard_done")
+        val KEY_SAVED_PC_COMMAND = stringPreferencesKey("saved_pc_command")
     }
 
     override suspend fun read(): UnlockPersistedFlags {
@@ -53,6 +56,7 @@ class DataStoreUnlockStore(
                 unlockLastGrantedAt = prefs[KEY_UNLOCK_LAST_GRANTED_AT] ?: 0L,
                 wizardDone = prefs[KEY_WIZARD_DONE] ?: false,
                 circleWizardDone = prefs[KEY_CIRCLE_WIZARD_DONE] ?: false,
+                savedPcCommand = prefs[KEY_SAVED_PC_COMMAND] ?: "",
             )
         }.first()
     }
@@ -80,6 +84,12 @@ class DataStoreUnlockStore(
     override suspend fun setCircleWizardDone(done: Boolean) {
         context.tunerUnlockDataStore.edit { prefs ->
             prefs[KEY_CIRCLE_WIZARD_DONE] = done
+        }
+    }
+
+    override suspend fun savePcCommand(cmd: String) {
+        context.tunerUnlockDataStore.edit { prefs ->
+            prefs[KEY_SAVED_PC_COMMAND] = cmd
         }
     }
 }
@@ -112,5 +122,9 @@ class InMemoryUnlockStore(
 
     override suspend fun setCircleWizardDone(done: Boolean) {
         flags = flags.copy(circleWizardDone = done)
+    }
+
+    override suspend fun savePcCommand(cmd: String) {
+        flags = flags.copy(savedPcCommand = cmd)
     }
 }

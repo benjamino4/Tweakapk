@@ -8,7 +8,6 @@ import dev.tuner.app.core.registry.ExplainerAssetLoader
 import dev.tuner.app.core.registry.PendingAutoRevert
 import dev.tuner.app.core.registry.RegistryRepository
 import dev.tuner.app.core.shell.ExportBackend
-import dev.tuner.app.core.shell.RootBackend
 import dev.tuner.app.core.shell.ShellRouter
 import dev.tuner.app.core.shell.ShizukuBackend
 import dev.tuner.app.service.TunerService
@@ -24,7 +23,6 @@ import java.io.File
 
 data class SystemStatusState(
     val adbConnected: Boolean = false,
-    val rootAvailable: Boolean = false,
     val telemetryActive: Boolean = false,
     val foregroundPackage: String = "--",
     val activeProfile: String = "NONE",
@@ -43,7 +41,9 @@ object AppGraph {
 
     fun init(context: Context) {
         appContext = context.applicationContext
+        dev.tuner.app.core.registry.ExplainerStore.init(appContext)
         refreshCapabilities()
+        autoProfileEngine.load()
         if (!crashHandlerInstalled) {
             crashHandlerInstalled = true
             dev.tuner.app.core.lock.LockCrashHandler.install(
@@ -76,10 +76,6 @@ object AppGraph {
         }
     }
 
-    val rootBackend: RootBackend by lazy {
-        RootBackend()
-    }
-
     val shizukuBackend: ShizukuBackend by lazy {
         ShizukuBackend(
             context = context,
@@ -95,19 +91,17 @@ object AppGraph {
 
     val shellRouter: ShellRouter by lazy {
         ShellRouter(
-            rootBackend = rootBackend,
             shizukuBackend = shizukuBackend,
             exportBackend = exportBackend,
             scope = ioScope,
-            onStatusSynced = { _, adbConnected, rootAvailable, lastCmd ->
+            onStatusSynced = { _, adbConnected, lastCmd ->
                 updateSystemStatus { current ->
                     current.copy(
                         adbConnected = adbConnected,
-                        rootAvailable = rootAvailable,
                         lastCommandStatus = lastCmd ?: current.lastCommandStatus,
                     )
                 }
-                refreshCapabilities(hasShizuku = adbConnected, hasRoot = rootAvailable)
+                refreshCapabilities(hasShizuku = adbConnected)
             },
         )
     }
@@ -122,7 +116,6 @@ object AppGraph {
     val unlockManager: dev.tuner.app.core.shell.UnlockManager by lazy {
         dev.tuner.app.core.shell.UnlockManager(
             store = unlockStore,
-            rootProbe = { rootBackend.isAvailable() },
             shizukuProbe = { shizukuBackend.isAvailable() },
             shizukuInstalledCheck = { dev.tuner.app.core.shell.UnlockManager.isShizukuInstalled(context) },
             shizukuStartOnBootCheck = { dev.tuner.app.core.shell.UnlockManager.detectShizukuStartOnBoot(context) },
@@ -133,13 +126,11 @@ object AppGraph {
 
     fun refreshCapabilities(
         hasShizuku: Boolean = systemStatus.value.adbConnected,
-        hasRoot: Boolean = systemStatus.value.rootAvailable,
     ) {
         if (!::appContext.isInitialized) return
         _capabilities.value = dev.tuner.app.core.compat.AndroidCompat.probe(
             context = appContext,
             hasShizuku = hasShizuku,
-            hasRoot = hasRoot,
         )
     }
 
@@ -158,7 +149,16 @@ object AppGraph {
         AutoRevertGuard(
             scope = ioScope,
             onRevert = { descriptor, previousValue ->
-                registryRepository.write(descriptor, previousValue, triggerAutoRevert = false)
+                if (descriptor.id == "wm.density") {
+                    val cmd = if (previousValue == "reset" || previousValue.isBlank()) {
+                        "wm density reset"
+                    } else {
+                        "wm density $previousValue"
+                    }
+                    shellRouter.exec(cmd, 4_000L)
+                } else {
+                    registryRepository.write(descriptor, previousValue, triggerAutoRevert = false)
+                }
             },
             onStateChanged = { pending: PendingAutoRevert? ->
                 runCatching { TunerService.syncAutoRevertNotification(context, pending) }
@@ -174,6 +174,51 @@ object AppGraph {
         dev.tuner.app.core.settings.AppSettingsRepository(
             json = json,
             storageDir = File(context.filesDir, "settings"),
+        )
+    }
+
+    val powerToggleStore: dev.tuner.app.core.boost.PowerToggleStore by lazy {
+        dev.tuner.app.core.boost.DataStorePowerToggleStore(context = context)
+    }
+
+    val powerToggleExecutor: dev.tuner.app.core.boost.PowerToggleExecutor by lazy {
+        dev.tuner.app.core.boost.PowerToggleExecutor(
+            router = shellRouter,
+            store = powerToggleStore,
+        )
+    }
+
+    val freeFireDetector: dev.tuner.app.core.boost.FreeFireDetector by lazy {
+        dev.tuner.app.core.boost.FreeFireDetector(
+            initialPackage = dev.tuner.app.core.boost.FreeFireDetector.DEFAULT_PACKAGE,
+        )
+    }
+
+    val boostOrchestrator: dev.tuner.app.core.boost.BoostOrchestrator by lazy {
+        dev.tuner.app.core.boost.BoostOrchestrator(
+            router = shellRouter,
+            registry = registryRepository,
+        )
+    }
+
+    val accessibilityTuner: dev.tuner.app.core.boost.AccessibilityTuner by lazy {
+        dev.tuner.app.core.boost.AccessibilityTuner()
+    }
+
+    val boostEngine: dev.tuner.app.core.boost.BoostEngine by lazy {
+        dev.tuner.app.core.boost.BoostEngine(
+            shellRouter = shellRouter,
+            registry = registryRepository,
+            auditLog = auditLogRepository,
+            json = json,
+            storageDir = File(context.filesDir, "boost"),
+            onStatusUpdate = { status ->
+                updateSystemStatus { it.copy(lastCommandStatus = status) }
+            },
+            powerToggleExecutor = powerToggleExecutor,
+            freeFireDetector = freeFireDetector,
+            boostOrchestrator = boostOrchestrator,
+            accessibilityTuner = accessibilityTuner,
         )
     }
 
@@ -202,13 +247,6 @@ object AppGraph {
                 updateSystemStatus { it.copy(telemetryActive = active) }
             },
             autoPauseEnabledProvider = { appSettings.settings.value.telemetryAutoPause },
-        )
-    }
-
-    val hookBridge: dev.tuner.app.core.curve.HookBridge by lazy {
-        dev.tuner.app.core.curve.ContentProviderHookBridge(
-            context = context,
-            json = json,
         )
     }
 
@@ -266,11 +304,21 @@ object AppGraph {
     @Volatile
     var pendingLockExecution: Triple<dev.tuner.app.core.lock.LockPoint, Pair<Float, Float>, Pair<Int, Int>>? = null
 
+    val activeLock: MutableStateFlow<dev.tuner.app.core.lock.HeadLevelLock?> = MutableStateFlow(null)
+
+    val holdCoords: MutableStateFlow<Pair<Float, Float>> = MutableStateFlow(0f to 0f)
+
+    val autoProfileEngine: dev.tuner.app.core.profile.AutoProfileEngine by lazy {
+        dev.tuner.app.core.profile.AutoProfileEngine(
+            context = context,
+            registry = registryRepository,
+        )
+    }
+
     val headLevelExecutor: dev.tuner.app.core.lock.HeadLevelExecutor by lazy {
         dev.tuner.app.core.lock.HeadLevelExecutor(
             backendProvider = { shellRouter.activeBackend },
             tierProvider = { shellRouter.currentTier.value },
-            hookBridge = hookBridge,
             json = json,
             scope = ioScope,
             onEvent = { lock, tag, detail ->
@@ -359,11 +407,11 @@ object AppGraph {
 
     fun triggerResetAll() {
         ioScope.launch {
-            registryRepository.restoreAll()
+            boostEngine.restoreAll()
             updateSystemStatus {
                 it.copy(
                     activeProfile = "NONE",
-                    lastCommandStatus = "RESET_ALL",
+                    lastCommandStatus = "RESTORE_ALL",
                 )
             }
         }

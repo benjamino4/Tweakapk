@@ -35,11 +35,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tuner.app.core.compat.OverlayCompat
 import dev.tuner.app.core.curve.GestureClass
-import dev.tuner.app.core.curve.HookBridge
-import dev.tuner.app.core.curve.HookStatus
 import dev.tuner.app.core.lock.AxisLockMode
 import dev.tuner.app.core.lock.BandMode
-import dev.tuner.app.core.lock.CalibrationOverlay
+import dev.tuner.app.service.CalibrationOverlayService
 import dev.tuner.app.core.lock.EdgeBehavior
 import dev.tuner.app.core.lock.EngageOn
 import dev.tuner.app.core.lock.HeadLevelLock
@@ -91,15 +89,6 @@ fun LocksScreen(
     var scatterPoints by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
     var scatterWarning by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
-
-    val hookStatus = remember(shellTier) {
-        val raw = AppGraph.hookBridge.probe()
-        if (shellTier != ShellTier.ROOT && raw !is HookStatus.Available) {
-            HookStatus.Unavailable("${HookBridge.REASON_MISSING_MODULE} (ROOT required)")
-        } else {
-            raw
-        }
-    }
 
     val dm = context.resources.displayMetrics
     val screenW = dm.widthPixels.coerceAtLeast(1)
@@ -163,7 +152,8 @@ fun LocksScreen(
                         message = "GRANT_OVERLAY_PERMISSION_FIRST"
                     } else {
                         runCatching {
-                            val i = Intent(context, CalibrationOverlay::class.java)
+                            val i = Intent(context, CalibrationOverlayService::class.java)
+                                .setAction(CalibrationOverlayService.ACTION_SHOW)
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(i)
                             else context.startService(i)
                         }
@@ -175,9 +165,9 @@ fun LocksScreen(
                 label = "NEW Y-LOCK",
                 onClick = {
                     AppGraph.lockRepository.saveHeadLevelLock(
-                        HeadLevelLock(name = "HEAD_Y_${headLocks.size + 1}", headY = 0.42f, tolerance = 0.06f),
+                        HeadLevelLock(name = "Aim Band ${headLocks.size + 1}", headY = 0.42f, tolerance = 0.06f),
                     )
-                    message = "CREATED HEAD-LEVEL Y-LOCK"
+                    message = "CREATED AIM BAND"
                 },
             )
             TunerButton(
@@ -223,7 +213,6 @@ fun LocksScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 StatusBadge(text = if (headLocked) "LOCKED" else "IDLE", on = headLocked, onColor = TunerColors.warn)
                 StatusBadge(text = "OVL", on = caps.hasOverlay)
-                StatusBadge(text = "HOOK", on = hookStatus.isAvailable)
             }
             (message ?: execStatus)?.let { msg ->
                 MonoText(text = msg, style = TunerType.monoSmall, color = if (executing) TunerColors.warn else TunerColors.accent, maxLines = 1)
@@ -338,7 +327,6 @@ fun LocksScreen(
             headLocks.forEach { hl ->
                 HeadLevelCard(
                     lock = hl,
-                    hookAvailable = hookStatus.isAvailable,
                     onUpdate = { AppGraph.lockRepository.saveHeadLevelLock(it) },
                     onTest = { tier ->
                         scope.launch {
@@ -361,7 +349,6 @@ fun LocksScreen(
             locks.forEach { lock ->
                 LockCard(
                     lock = lock,
-                    hookAvailable = hookStatus.isAvailable,
                     onUpdate = { AppGraph.lockRepository.save(it) },
                     onTest = {
                         AppGraph.pendingLockExecution = Triple(lock, defaultStart, screenW to screenH)
@@ -403,7 +390,6 @@ fun LocksScreen(
 @Composable
 private fun HeadLevelCard(
     lock: HeadLevelLock,
-    hookAvailable: Boolean,
     onUpdate: (HeadLevelLock) -> Unit,
     onTest: (String) -> Unit,
     onDelete: () -> Unit,
@@ -452,16 +438,23 @@ private fun HeadLevelCard(
                 )
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                MonoText(
-                    text = if (hookAvailable) "TAP-THROUGH (HOOK)" else "TAP-THROUGH (NEEDS HOOK)",
-                    style = TunerType.monoSmall,
-                    color = TunerColors.textMuted,
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    MonoText(
+                        text = "LIVE FINGER CLAMP",
+                        style = TunerType.monoSmall,
+                        color = TunerColors.textMuted,
+                    )
+                    MonoText(
+                        text = "Non-root: scripted gestures only. Live finger clamp needs root.",
+                        style = TunerType.monoSmall,
+                        color = TunerColors.textMuted.copy(alpha = 0.7f),
+                    )
+                }
                 SquareToggle(
-                    checked = lock.tapThrough && hookAvailable,
-                    enabled = hookAvailable,
-                    onCheckedChange = { onUpdate(lock.copy(tapThrough = it)) },
-                    contentDescriptionText = "Tap-through",
+                    checked = false,
+                    enabled = false,
+                    onCheckedChange = {},
+                    contentDescriptionText = "Live finger clamp unavailable without root",
                 )
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -483,8 +476,7 @@ private fun HeadLevelCard(
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TunerButton(label = "SCRIPTED", accent = true, onClick = { onTest("SCRIPTED") }, modifier = Modifier.weight(1f))
-                TunerButton(label = "HOOK", enabled = hookAvailable, onClick = { onTest("HOOK") }, modifier = Modifier.weight(1f))
+                TunerButton(label = "TEST SCRIPT", accent = true, onClick = { onTest("SCRIPTED") }, modifier = Modifier.weight(1f))
                 TunerButton(label = "DEL", onClick = onDelete)
             }
         }
@@ -494,7 +486,6 @@ private fun HeadLevelCard(
 @Composable
 private fun LockCard(
     lock: LockPoint,
-    hookAvailable: Boolean,
     onUpdate: (LockPoint) -> Unit,
     onTest: () -> Unit,
     onRepeat3: () -> Unit,
@@ -526,7 +517,7 @@ private fun LockCard(
                 )
             }
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val allowedTriggers = if (hookAvailable) TriggerType.entries else TriggerType.entries.filter { it != TriggerType.HOOK }
+                val allowedTriggers = TriggerType.entries
                 Segmented(
                     options = allowedTriggers.map { it.label },
                     selected = lock.trigger.label,

@@ -35,4 +35,24 @@ object AccessibilityCompat {
             null
         }
     }
+
+    fun isServiceEnabled(context: Context, serviceClass: String): Boolean {
+        val expected = "${context.packageName}/$serviceClass"
+        val enabled = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+        ) ?: return false
+        return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
+    }
+
+    fun openSettings(activity: Activity) = openAccessibilitySettings(activity)
+
+    fun usageStatsHint(): String =
+        "Settings → Apps → Special app access → Usage access → TUNER → Allow."
+
+    fun openUsageAccess(activity: Activity) {
+        runCatching {
+            activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+        }
+    }
 }

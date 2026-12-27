@@ -35,10 +35,15 @@ data class ShaperParams(
     val dragLimit: Float = 1.0f,
     val swipeGain: Float = 1.0f,
     val dragGain: Float = 1.0f,
+    val swipeXGain: Float = 1.0f,
+    val swipeYGain: Float = 1.0f,
+    val dragXGain: Float = 1.0f,
+    val dragYGain: Float = 1.0f,
     val swipeSampleCount: Int = 12,
     val dragSampleCount: Int = 30,
     val swipeStepDelayMs: Int = 8,
     val dragStepDelayMs: Int = 16,
+    val smoothness: Float = 0.5f,
     val preset: ShaperPreset = ShaperPreset.S_CURVE,
 ) {
     fun curveFor(cls: GestureClass): CurveModel = when (cls) {
@@ -60,6 +65,19 @@ data class ShaperParams(
         GestureClass.SWIPE -> swipeGain
         GestureClass.DRAG -> dragGain
     }
+
+    fun xGainFor(cls: GestureClass): Float = when (cls) {
+        GestureClass.SWIPE -> swipeXGain
+        GestureClass.DRAG -> dragXGain
+    }.coerceIn(0.10f, 1.50f)
+
+    fun yGainFor(cls: GestureClass): Float = when (cls) {
+        GestureClass.SWIPE -> swipeYGain
+        GestureClass.DRAG -> dragYGain
+    }.coerceIn(0.10f, 1.50f)
+
+    fun yxRatioFor(cls: GestureClass): Float =
+        yGainFor(cls) / xGainFor(cls).coerceAtLeast(0.01f)
 
     fun sampleCountFor(cls: GestureClass): Int = when (cls) {
         GestureClass.SWIPE -> swipeSampleCount
@@ -213,8 +231,11 @@ fun ShaperParams.toMotionScript(
     val n = sampleCountFor(cls).coerceIn(4, 120)
     val sx = start.first
     val sy = start.second
-    val dx = end.first - sx
-    val dy = end.second - sy
+    val xGain = xGainFor(cls)
+    val yGain = yGainFor(cls)
+    // Apply independent X/Y gains before easing and limit clamp
+    val dx = (end.first - sx) * xGain
+    val dy = (end.second - sy) * yGain
     val limitCap = limitFor(cls).coerceIn(0.1f, 1.0f)
 
     val out = ArrayList<String>(n + 2)
@@ -234,15 +255,4 @@ fun ShaperParams.toMotionScript(
     val finalY = sy + dy * limitCap.coerceIn(0f, 1f)
     out += "input motionevent UP ${finalX.roundToInt()} ${finalY.roundToInt()}"
     return out
-}
-
-/**
- * HOOK tier payload serialized as UTF-8 JSON bytes for the companion LSPosed module IPC bridge.
- */
-fun ShaperParams.toHookPayload(cls: GestureClass): ByteArray {
-    val curve = curveFor(cls)
-    val dz = deadzoneFor(cls)
-    val lut = curve.toLookupTable(32).joinToString(",") { "%.4f".format(it) }
-    val json = """{"class":"${cls.name}","deadzone":[${"%.4f".format(dz.start)},${"%.4f".format(dz.endInclusive)}],"gain":${"%.4f".format(gainFor(cls))},"limit":${"%.4f".format(limitFor(cls))},"lut":[$lut]}"""
-    return json.toByteArray(Charsets.UTF_8)
 }

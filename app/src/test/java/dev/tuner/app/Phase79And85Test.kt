@@ -14,9 +14,6 @@ import dev.tuner.app.core.compat.NotificationCompat
 import dev.tuner.app.core.compat.OverlayCompat
 import dev.tuner.app.core.compat.SettingsKeyCompat
 import dev.tuner.app.core.compat.ShizukuBootstrap
-import dev.tuner.app.core.curve.CurveModel
-import dev.tuner.app.core.curve.HookBridge
-import dev.tuner.app.core.curve.HookStatus
 import dev.tuner.app.core.lock.AxisLockMode
 import dev.tuner.app.core.lock.BandMode
 import dev.tuner.app.core.lock.HeadLevelExecutor
@@ -55,12 +52,6 @@ import kotlin.random.Random
 
 class Phase79And85Test {
 
-    private val unavailableHook = object : HookBridge {
-        override fun probe(): HookStatus = HookStatus.Unavailable(HookBridge.REASON_MISSING_MODULE)
-        override fun setCurve(curve: CurveModel): Result<String> = Result.failure(IllegalStateException())
-        override fun clearCurve(): Result<String> = Result.failure(IllegalStateException())
-    }
-
     @Test
     fun headLevelLockClampYAndXModesWorkCorrectly() {
         val clampLock = HeadLevelLock(
@@ -92,20 +83,19 @@ class Phase79And85Test {
     }
 
     @Test
-    fun pointerScopeTrackerEnforcesTapThroughAndProtectsJoystickPointer() {
+    fun pointerScopeTrackerClampsInsideCircleAndProtectsJoystickPointer() {
         val lock = HeadLevelLock(
             name = "Circle",
             headY = 0.42f,
             centerX = 0.55f,
             tolerance = 0.08f,
-            tapThrough = true,
             bandMode = BandMode.CLAMP,
         )
         val tracker = PointerScopeTracker()
 
-        // Pointer 1 starts inside circle -> tap-through snaps DOWN y to headY
+        // Pointer 1 starts inside circle -> clamped within [headY - tol, headY + tol]
         val downIn = tracker.onDown(pointerId = 1, nx = 0.56f, ny = 0.46f, lock = lock)
-        assertEquals(0.42f, downIn.second, 0.0001f)
+        assertEquals(0.46f, downIn.second, 0.0001f)
         assertTrue(tracker.isClamped(1))
 
         // Pointer 2 (joystick) starts outside circle -> completely untouched
@@ -177,11 +167,14 @@ class Phase79And85Test {
         val executor = HeadLevelExecutor(
             backendProvider = { backend },
             tierProvider = { ShellTier.SHIZUKU },
-            hookBridge = unavailableHook,
             json = Json,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         )
         val lock = HeadLevelLock(name = "Band", headY = 0.40f, tolerance = 0.05f, bandMode = BandMode.CLAMP, holdMs = 128)
+        val scriptedRes = executor.execute(lock, tier = "SCRIPTED", screenW = 1080, screenH = 2400)
+        assertTrue(scriptedRes.succeeded)
+        assertEquals("SCRIPTED", scriptedRes.tierUsed)
+
         val seq = executor.buildScriptedSequence(lock, screenW = 1080, screenH = 2400, dragSamples = 8)
         val minY = (0.35f * 2400).roundToInt()
         val maxY = (0.45f * 2400).roundToInt()
@@ -203,19 +196,20 @@ class Phase79And85Test {
 
     @Test
     fun complianceTextContainsKeyRequiredPhrasesVerbatim() {
-        assertTrue(INPUT_SHAPER_COMPLIANCE_TEXT.startsWith("This tool shapes Android input events only."))
-        assertTrue(INPUT_SHAPER_COMPLIANCE_TEXT.contains("Live clamping of your finger and tap-through require HOOK tier (root + LSPosed)."))
-        assertTrue(INPUT_SHAPER_COMPLIANCE_TEXT.contains("Any feature that reads game state or screen to auto-aim is cheating and is not included."))
+        assertTrue(INPUT_SHAPER_COMPLIANCE_TEXT.startsWith("This tool shapes Android input events and system settings only."))
+        assertTrue(INPUT_SHAPER_COMPLIANCE_TEXT.contains("Non-root: scripted gestures and settings only."))
+        assertTrue(INPUT_SHAPER_COMPLIANCE_TEXT.contains("Live finger clamp and tap-through need root."))
+        assertTrue(INPUT_SHAPER_COMPLIANCE_TEXT.contains("Auto-aim features are not included."))
     }
 
     @Test
     fun androidCompatHelpersRespectFakeSdkInts() {
-        // ShizukuBootstrap plans
-        val rootPlan = ShizukuBootstrap.bootstrapPlan(Capabilities(apiLevel = 34, hasRoot = true))
-        assertTrue(rootPlan.any { it is BootstrapStep.RootGrant })
-        assertTrue(rootPlan.any { it is BootstrapStep.WirelessPairing })
+        // ShizukuBootstrap plans (non-root: WirelessPairing / PcCommand / ExportOnly)
+        val modernPlan = ShizukuBootstrap.bootstrapPlan(Capabilities(apiLevel = 34))
+        assertTrue(modernPlan.any { it is BootstrapStep.WirelessPairing })
+        assertTrue(modernPlan.any { it is BootstrapStep.ExportOnly })
 
-        val oldPlan = ShizukuBootstrap.bootstrapPlan(Capabilities(apiLevel = 27, hasRoot = false))
+        val oldPlan = ShizukuBootstrap.bootstrapPlan(Capabilities(apiLevel = 27))
         assertTrue(oldPlan.any { it is BootstrapStep.PcCommand })
         assertTrue(oldPlan.any { it is BootstrapStep.ExportOnly })
 
@@ -279,8 +273,10 @@ class Phase79And85Test {
         val routes = listOf(
             TunerRoute.Bootstrap.serializer(),
             TunerRoute.Tuner.serializer(),
+            TunerRoute.Boost.serializer(),
             TunerRoute.Explorer.serializer(),
             TunerRoute.Curve.serializer(),
+            TunerRoute.Pro.serializer(),
             TunerRoute.Shaper.serializer(),
             TunerRoute.Locks.serializer(),
             TunerRoute.CircleWizard.serializer(),

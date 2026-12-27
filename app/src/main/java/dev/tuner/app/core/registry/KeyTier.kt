@@ -6,9 +6,7 @@ import kotlinx.serialization.Serializable
 enum class KeyTier {
     REAL,
     EXPERIMENTAL,
-    ROOT,
     SCRIPTED,
-    HOOK,
 }
 
 @Serializable

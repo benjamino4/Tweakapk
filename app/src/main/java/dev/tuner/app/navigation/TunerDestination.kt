@@ -62,6 +62,14 @@ sealed interface TunerRoute {
     data object AuditLog : TunerRoute
 
     @Serializable
+    @SerialName("bost")
+    data object Boost : TunerRoute
+
+    @Serializable
+    @SerialName("pro")
+    data object Pro : TunerRoute
+
+    @Serializable
     @SerialName("sets")
     data object Settings : TunerRoute
 }
@@ -77,65 +85,30 @@ data class TunerDestination(
 val tunerDestinations: List<TunerDestination> = listOf(
     TunerDestination(
         route = TunerRoute.Tuner,
-        title = "TUNER",
-        shortLabel = "TUNE",
+        title = "SENSI",
+        shortLabel = "SENSI",
         icon = TunerIconKind.TUNER,
-        testTag = "nav_tuner",
+        testTag = "nav_sensi",
     ),
     TunerDestination(
-        route = TunerRoute.Explorer,
-        title = "EXPLORER",
-        shortLabel = "EXPL",
-        icon = TunerIconKind.EXPLORER,
-        testTag = "nav_explorer",
+        route = TunerRoute.Boost,
+        title = "BOOST",
+        shortLabel = "BOOST",
+        icon = TunerIconKind.BOOST,
+        testTag = "nav_boost",
     ),
     TunerDestination(
         route = TunerRoute.Curve,
         title = "CURVE",
-        shortLabel = "CURV",
+        shortLabel = "CURVE",
         icon = TunerIconKind.CURVE,
         testTag = "nav_curve",
     ),
     TunerDestination(
-        route = TunerRoute.Shaper,
-        title = "SHAPER",
-        shortLabel = "SHAP",
-        icon = TunerIconKind.SHAPER,
-        testTag = "nav_shaper",
-    ),
-    TunerDestination(
-        route = TunerRoute.Locks,
-        title = "LOCKS",
-        shortLabel = "LOCK",
-        icon = TunerIconKind.LOCK,
-        testTag = "nav_locks",
-    ),
-    TunerDestination(
-        route = TunerRoute.Shell,
-        title = "SHELL",
-        shortLabel = "SH",
-        icon = TunerIconKind.SHELL,
-        testTag = "nav_shell",
-    ),
-    TunerDestination(
-        route = TunerRoute.Telemetry,
-        title = "TELEMETRY",
-        shortLabel = "TELE",
-        icon = TunerIconKind.TELEMETRY,
-        testTag = "nav_telemetry",
-    ),
-    TunerDestination(
-        route = TunerRoute.Profiles,
-        title = "PROFILES",
-        shortLabel = "PROF",
-        icon = TunerIconKind.PROFILES,
-        testTag = "nav_profiles",
-    ),
-    TunerDestination(
-        route = TunerRoute.Settings,
-        title = "SETTINGS",
-        shortLabel = "SET",
-        icon = TunerIconKind.SETTINGS,
-        testTag = "nav_settings",
+        route = TunerRoute.Pro,
+        title = "PRO",
+        shortLabel = "PRO",
+        icon = TunerIconKind.PRO,
+        testTag = "nav_pro",
     ),
 )

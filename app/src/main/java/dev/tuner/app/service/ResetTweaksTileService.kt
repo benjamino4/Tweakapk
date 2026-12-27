@@ -19,9 +19,9 @@ class ResetTweaksTileService : TileService() {
     override fun onClick() {
         super.onClick()
         AppGraph.ioScope.launch {
-            AppGraph.registryRepository.restoreAll()
+            AppGraph.boostEngine.restoreAll()
             AppGraph.updateSystemStatus {
-                it.copy(activeProfile = "NONE", lastCommandStatus = "TILE_RESET")
+                it.copy(activeProfile = "NONE", lastCommandStatus = "RESTORE_ALL")
             }
             updateTileState()
         }

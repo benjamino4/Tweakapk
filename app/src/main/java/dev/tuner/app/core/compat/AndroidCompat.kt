@@ -7,11 +7,12 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
 import androidx.core.content.ContextCompat
+import dev.tuner.app.core.shell.ShellRouter
+import dev.tuner.app.core.shell.ShellTier
 
 data class Capabilities(
     val apiLevel: Int = Build.VERSION.SDK_INT,
     val hasShizuku: Boolean = false,
-    val hasRoot: Boolean = false,
     val hasOverlay: Boolean = false,
     val hasAccessibility: Boolean = false,
     val hasUsageStats: Boolean = false,
@@ -21,9 +22,9 @@ data class Capabilities(
     val draganddropAvailable: Boolean = false,
 ) {
     fun reasonForShellMissing(): String? = when {
-        hasRoot || hasShizuku -> null
-        apiLevel >= Build.VERSION_CODES.R -> "SHIZUKU_MISSING: Pair Wireless Debugging (API 30+)"
-        else -> "SHIZUKU_MISSING: Run adb start.sh via PC (API 24-29)"
+        hasShizuku -> null
+        apiLevel >= Build.VERSION_CODES.R -> "SHIZUKU_MISSING: Pair Wireless Debugging (Android 11+)"
+        else -> "SHIZUKU_MISSING: Run universal PC ADB command (Android 10)"
     }
 
     fun reasonForOverlayMissing(): String? =
@@ -41,29 +42,50 @@ object AndroidCompat {
     fun probe(
         context: Context,
         hasShizuku: Boolean = false,
-        hasRoot: Boolean = false,
         apiLevel: Int = Build.VERSION.SDK_INT,
     ): Capabilities {
         val overlay = runCatching { OverlayCompat.canDraw(context, apiLevel) }.getOrDefault(false)
         val a11y = runCatching { AccessibilityCompat.isServiceEnabled(context) }.getOrDefault(false)
         val usage = runCatching { hasUsageStatsPermission(context, apiLevel) }.getOrDefault(false)
         val notifs = runCatching { hasNotificationPermission(context, apiLevel) }.getOrDefault(true)
-        val deviceConfig = apiLevel >= Build.VERSION_CODES.Q && (hasShizuku || hasRoot)
-        val getevent = hasRoot
+        val deviceConfig = apiLevel >= Build.VERSION_CODES.Q && hasShizuku
         val dnd = InputCompat.supportsDragAndDrop(apiLevel)
 
         return Capabilities(
             apiLevel = apiLevel,
             hasShizuku = hasShizuku,
-            hasRoot = hasRoot,
             hasOverlay = overlay,
             hasAccessibility = a11y,
             hasUsageStats = usage,
             hasNotifications = notifs,
             deviceConfigAvailable = deviceConfig,
-            geteventAvailable = getevent,
+            geteventAvailable = false,
             draganddropAvailable = dnd,
         )
+    }
+
+    suspend fun probe(context: Context, router: ShellRouter): Capabilities {
+        val api = Build.VERSION.SDK_INT
+        val tier = router.reprobe()
+        val hasShizuku = isShizukuInstalled(context) && tier == ShellTier.SHIZUKU
+        return Capabilities(
+            apiLevel = api,
+            hasShizuku = hasShizuku,
+            hasOverlay = runCatching { OverlayCompat.canDraw(context, api) }.getOrDefault(false),
+            hasAccessibility = runCatching { AccessibilityCompat.isServiceEnabled(context) }.getOrDefault(false),
+            hasUsageStats = runCatching { hasUsageStatsPermission(context, api) }.getOrDefault(false),
+            hasNotifications = runCatching { hasNotificationPermission(context, api) }.getOrDefault(true),
+            deviceConfigAvailable = api >= Build.VERSION_CODES.Q && hasShizuku,
+            geteventAvailable = false,
+            draganddropAvailable = InputCompat.supportsDragAndDrop(api),
+        )
+    }
+
+    private fun isShizukuInstalled(context: Context): Boolean = try {
+        context.packageManager.getPackageInfo("moe.shizuku.privileged.api", 0)
+        true
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
     }
 
     private fun hasNotificationPermission(context: Context, apiLevel: Int): Boolean {

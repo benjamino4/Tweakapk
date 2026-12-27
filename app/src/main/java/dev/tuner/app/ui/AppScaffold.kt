@@ -91,6 +91,7 @@ import dev.tuner.app.ui.components.TunerIconKind
 import dev.tuner.app.core.curve.CurveModel
 import dev.tuner.app.core.curve.CurvePlayConfig
 import dev.tuner.app.ui.screens.AuditLogScreen
+import dev.tuner.app.ui.screens.BoostScreen
 import dev.tuner.app.ui.screens.BootstrapScreen
 import dev.tuner.app.ui.screens.CurveScreen
 import dev.tuner.app.ui.screens.CurveViewModel
@@ -98,8 +99,10 @@ import dev.tuner.app.ui.screens.CircleWizardScreen
 import dev.tuner.app.ui.screens.ExplorerScreen
 import dev.tuner.app.ui.screens.ExplorerViewModel
 import dev.tuner.app.ui.screens.LocksScreen
+import dev.tuner.app.ui.screens.ProScreen
 import dev.tuner.app.ui.screens.ProfilesScreen
 import dev.tuner.app.ui.screens.ProfilesViewModel
+import dev.tuner.app.ui.screens.SensiScreen
 import dev.tuner.app.ui.screens.SettingsScreen
 import dev.tuner.app.ui.screens.ShaperScreen
 import dev.tuner.app.ui.screens.ShellScreen
@@ -122,6 +125,8 @@ fun AppScaffold(modifier: Modifier = Modifier) {
     val overlayRunning by OverlayGraphService.runningFlow.collectAsStateWithLifecycle()
     val appPrefs by AppGraph.appSettings.settings.collectAsStateWithLifecycle()
     val unlockState by AppGraph.unlockManager.state.collectAsStateWithLifecycle()
+    val boostState by AppGraph.boostEngine.state.collectAsStateWithLifecycle()
+    val activeShellTier by AppGraph.shellRouter.currentTier.collectAsStateWithLifecycle()
     val shellRouter = AppGraph.shellRouter
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -150,11 +155,12 @@ fun AppScaffold(modifier: Modifier = Modifier) {
         onDispose { shellRouter.unbindLifecycle() }
     }
 
-    // Re-probe active shell tier, unlock persistence, capabilities, and foreground watcher every time the app resumes
+    // Re-probe active shell tier, unlock persistence, capabilities, boost states, and foreground watcher on resume
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         scope.launch {
             shellRouter.reprobe()
             AppGraph.unlockManager.probe()
+            AppGraph.boostEngine.refreshAllStates()
         }
         AppGraph.refreshCapabilities()
         AppGraph.foregroundWatcher.syncFallbackPolling()
@@ -197,6 +203,8 @@ fun AppScaffold(modifier: Modifier = Modifier) {
         TopInstrumentBar(
             title = topTitle,
             status = systemStatus,
+            tierLabel = activeShellTier.name,
+            ffLabel = boostState.shortFfLabel,
             showRailExpandButton = !onBootstrap && !railExpanded,
             showResetButton = !onBootstrap,
             onExpandRail = { railExpanded = true },
@@ -307,31 +315,21 @@ fun AppScaffold(modifier: Modifier = Modifier) {
                     )
                 }
                 composable<TunerRoute.Tuner> {
-                    val tunerVm: TunerViewModel = viewModel(
-                        factory = object : ViewModelProvider.Factory {
-                            @Suppress("UNCHECKED_CAST")
-                            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                                return TunerViewModel(
-                                    registry = AppGraph.registryRepository,
-                                    shellRouter = AppGraph.shellRouter,
-                                    auditLog = AppGraph.auditLogRepository,
-                                    explainers = AppGraph.explainerLoader.load(),
-                                ) as T
-                            }
-                        },
-                    )
-                    TunerScreen(
-                        viewModel = tunerVm,
-                        collector = AppGraph.telemetryCollector,
-                        impactTimeline = AppGraph.impactTimeline,
-                        overlayRunning = overlayRunning,
+                    SensiScreen(
+                        registry = AppGraph.registryRepository,
+                        shellRouter = AppGraph.shellRouter,
+                        boostEngine = AppGraph.boostEngine,
                         hapticsEnabled = appPrefs.hapticsEnabled,
-                        onOpenAuditLog = {
-                            navController.navigate(TunerRoute.AuditLog) { launchSingleTop = true }
-                        },
-                        onStartService = startServiceWithPermissionCheck,
-                        onToggleOverlay = { toggleOverlayServiceSafe(context) },
                     )
+                }
+                composable<TunerRoute.Boost> {
+                    BoostScreen(
+                        boostEngine = AppGraph.boostEngine,
+                        shellRouter = AppGraph.shellRouter,
+                    )
+                }
+                composable<TunerRoute.Pro> {
+                    ProScreen()
                 }
                 composable<TunerRoute.Explorer> {
                     val explorerVm: ExplorerViewModel = viewModel(
@@ -358,7 +356,10 @@ fun AppScaffold(modifier: Modifier = Modifier) {
                                     impactTimeline = AppGraph.impactTimeline,
                                     telemetryCollector = AppGraph.telemetryCollector,
                                     curvePlayer = AppGraph.curvePlayer,
-                                    hookBridge = AppGraph.hookBridge,
+                                    profileRepository = AppGraph.profileRepository,
+                                    shaperParamsProvider = { AppGraph.shaperParams.value },
+                                    onShaperParamsChanged = { AppGraph.updateShaperParams(it) },
+                                    autoRevertGuard = AppGraph.autoRevertGuard,
                                 ) as T
                             }
                         },
@@ -638,6 +639,8 @@ private fun ResetAllConfirmDialog(
 private fun TopInstrumentBar(
     title: String,
     status: SystemStatusState,
+    tierLabel: String,
+    ffLabel: String,
     showRailExpandButton: Boolean,
     showResetButton: Boolean,
     onExpandRail: () -> Unit,
@@ -677,7 +680,7 @@ private fun TopInstrumentBar(
             }
         } else {
             TunerGlyphMark(
-                active = status.adbConnected || status.rootAvailable || status.telemetryActive,
+                active = status.adbConnected,
                 size = 20.dp,
             )
         }
@@ -724,7 +727,7 @@ private fun TopInstrumentBar(
                 }
             }
             StatusBadge(
-                text = stringResource(R.string.badge_adb),
+                text = if (status.adbConnected) "ADB ●" else "ADB ○",
                 on = status.adbConnected,
                 modifier = Modifier
                     .clickable(
@@ -735,23 +738,37 @@ private fun TopInstrumentBar(
                     )
                     .testTag("badge_adb"),
             )
-            StatusBadge(
-                text = stringResource(R.string.badge_root),
-                on = status.rootAvailable,
+            Box(
                 modifier = Modifier
-                    .clickable(
-                        role = Role.Button,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = ripple(color = TunerColors.accent.copy(alpha = 0.2f)),
-                        onClick = onOpenBootstrap,
-                    )
-                    .testTag("badge_root"),
-            )
-            StatusBadge(
-                text = stringResource(R.string.badge_telemetry),
-                on = status.telemetryActive,
-                modifier = Modifier.testTag("badge_telemetry"),
-            )
+                    .height(24.dp)
+                    .background(TunerColors.bg, RoundedCornerShape(2.dp))
+                    .border(1.dp, TunerColors.line, RoundedCornerShape(2.dp))
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                MonoText(
+                    text = tierLabel,
+                    style = TunerType.monoSmall,
+                    color = if (status.adbConnected) TunerColors.accent else TunerColors.textMuted,
+                    maxLines = 1,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .height(24.dp)
+                    .background(TunerColors.bg, RoundedCornerShape(2.dp))
+                    .border(1.dp, TunerColors.accent.copy(alpha = 0.45f), RoundedCornerShape(2.dp))
+                    .padding(horizontal = 6.dp)
+                    .testTag("topbar_ff_badge"),
+                contentAlignment = Alignment.Center,
+            ) {
+                MonoText(
+                    text = ffLabel,
+                    style = TunerType.monoSmall,
+                    color = TunerColors.textPrimary,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

@@ -20,10 +20,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.window.Dialog
 import dev.tuner.app.core.foreground.ForegroundWatcher
+import dev.tuner.app.core.lock.INPUT_SHAPER_COMPLIANCE_TEXT
 import dev.tuner.app.core.registry.KeyTier
 import dev.tuner.app.core.settings.AppSettingsRepository
 import dev.tuner.app.core.shell.Safety
+import dev.tuner.app.di.AppGraph
+import kotlinx.coroutines.launch
 import dev.tuner.app.ui.components.HairlineDivider
 import dev.tuner.app.ui.components.MonoText
 import dev.tuner.app.ui.components.Panel
@@ -48,8 +56,10 @@ fun SettingsScreen(
     val fgSource by foregroundWatcher.activeSource.collectAsStateWithLifecycle()
     val a11yConnected by foregroundWatcher.accessibilityConnected.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val overlayGranted = Settings.canDrawOverlays(context)
     val usageGranted = foregroundWatcher.hasUsageStatsPermission()
+    var showResetDataConfirm by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -71,7 +81,7 @@ fun SettingsScreen(
 
                 SettingToggleRow(
                     title = "EXPERT MODE",
-                    subtitle = "Unlock confirm-gated destructive shell commands (setprop ro.* still requires ROOT).",
+                    subtitle = "Unlock confirm-gated shell commands (non-root Shizuku/ADB only).",
                     checked = expertMode,
                     onToggle = safety::setExpertMode,
                     testTag = "settings_expert_toggle",
@@ -228,25 +238,71 @@ fun SettingsScreen(
             }
         }
 
-        // About & Tier Legend
+        // About, Tier Legend (non-root), Compliance, and Reset All Data
         Panel(
             backgroundColor = TunerColors.surface,
             borderColor = TunerColors.line,
             contentPadding = 10.dp,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeader(title = "TIER LEGEND & ABOUT")
-                TierLegendRow(KeyTier.REAL, "Verified Android settings/system keys readable & writable via Shizuku or Root.")
-                TierLegendRow(KeyTier.EXPERIMENTAL, "device_config flags whose writability varies by OEM/Android version.")
-                TierLegendRow(KeyTier.ROOT, "Sysfs nodes, getevent touch devices, and ro.* properties requiring Root.")
-                TierLegendRow(KeyTier.SCRIPTED, "Macro/curve playback via `input motionevent` injection (no kernel hook).")
-                TierLegendRow(KeyTier.HOOK, "Exact dispatch-layer remapping — requires optional external LSPosed module.")
+                SectionHeader(title = "TIER LEGEND & COMPLIANCE")
+                TierLegendRow(KeyTier.REAL, "Verified Android settings/system keys readable & writable via Shizuku.")
+                TierLegendRow(KeyTier.EXPERIMENTAL, "device_config flags and read-only system properties (getprop).")
+                TierLegendRow(KeyTier.SCRIPTED, "Macro/curve playback via `input motionevent` injection.")
                 HairlineDivider(color = TunerColors.line.copy(alpha = 0.6f))
                 MonoText(
-                    text = "TUNER v1.0 · Device Input & Gaming Tuner. No game memory hacks, aim assist, or server modifications.",
+                    text = INPUT_SHAPER_COMPLIANCE_TEXT,
                     style = TunerType.monoSmall,
                     color = TunerColors.textMuted,
                 )
+                HairlineDivider(color = TunerColors.line.copy(alpha = 0.6f))
+                TunerButton(
+                    label = "RESET ALL DATA & RESTORE STOCK",
+                    onClick = { showResetDataConfirm = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_reset_all_data_button"),
+                )
+            }
+        }
+    }
+
+    if (showResetDataConfirm) {
+        Dialog(onDismissRequest = { showResetDataConfirm = false }) {
+            Panel(
+                backgroundColor = TunerColors.surface,
+                borderColor = TunerColors.danger,
+                contentPadding = 14.dp,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionHeader(title = "RESET ALL DATA?")
+                    MonoText(
+                        text = "Restores all boosted/frozen packages, stock sensitivity keys, and clears audit log history.",
+                        style = TunerType.monoSmall,
+                        color = TunerColors.textPrimary,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TunerButton(
+                            label = "CANCEL",
+                            onClick = { showResetDataConfirm = false },
+                            modifier = Modifier.weight(1f),
+                        )
+                        TunerButton(
+                            label = "RESET",
+                            accent = true,
+                            onClick = {
+                                showResetDataConfirm = false
+                                scope.launch {
+                                    AppGraph.boostEngine.restoreAll()
+                                    AppGraph.auditLogRepository.clear()
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("confirm_settings_reset_data"),
+                        )
+                    }
+                }
             }
         }
     }

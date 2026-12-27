@@ -16,32 +16,8 @@ import org.junit.Test
 class ShellRouterTest {
 
     @Test
-    fun `router prefers ROOT over SHIZUKU and EXPORT`() = runTest {
+    fun `router selects SHIZUKU when available`() = runTest {
         val router = ShellRouter(
-            rootBackend = FakeShellBackend(
-                fakeTier = ShellTier.ROOT,
-                available = true,
-                cannedResponses = mapOf("id" to ShellResult("uid=0(root)", "", 0, 2L)),
-            ),
-            shizukuBackend = FakeShellBackend(
-                fakeTier = ShellTier.SHIZUKU,
-                available = true,
-                cannedResponses = mapOf("id" to ShellResult("uid=2000(shell)", "", 0, 3L)),
-            ),
-            exportBackend = ExportBackend(),
-            scope = TestScope(),
-        )
-
-        val tier = router.reprobe()
-        assertEquals(ShellTier.ROOT, tier)
-        assertTrue(router.routerState.value.isUnlocked)
-        assertEquals("uid=0(root)", router.exec("id").stdout)
-    }
-
-    @Test
-    fun `router selects SHIZUKU when ROOT unavailable`() = runTest {
-        val router = ShellRouter(
-            rootBackend = FakeShellBackend(fakeTier = ShellTier.ROOT, available = false),
             shizukuBackend = FakeShellBackend(
                 fakeTier = ShellTier.SHIZUKU,
                 available = true,
@@ -60,7 +36,6 @@ class ShellRouterTest {
     fun `router falls back to EXPORT and logs commands`() = runTest {
         val export = ExportBackend()
         val router = ShellRouter(
-            rootBackend = FakeShellBackend(fakeTier = ShellTier.ROOT, available = false),
             shizukuBackend = FakeShellBackend(fakeTier = ShellTier.SHIZUKU, available = false),
             exportBackend = export,
             scope = TestScope(),

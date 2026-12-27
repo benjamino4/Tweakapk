@@ -39,6 +39,8 @@ data class CurvePlayConfig(
     val startY: Float = 1100f,
     val endX: Float = 920f,
     val endY: Float = 1100f,
+    val xGain: Float = 1.0f,
+    val yGain: Float = 1.0f,
 )
 
 /**
@@ -68,8 +70,13 @@ class CurvePlayer(
     fun buildCommands(curve: CurveModel, config: CurvePlayConfig): List<MotionCommand> {
         val n = config.sampleCount.coerceIn(4, 120)
         val totalMs = config.totalDurationMs.coerceIn(100L, 10_000L)
-        val dx = config.endX - config.startX
-        val dy = config.endY - config.startY
+        val xGain = config.xGain.coerceIn(0.10f, 1.50f)
+        val yGain = config.yGain.coerceIn(0.10f, 1.50f)
+        // Apply independent X/Y gains before easing
+        val dx = (config.endX - config.startX) * xGain
+        val dy = (config.endY - config.startY) * yGain
+        val finalEndX = config.startX + dx
+        val finalEndY = config.startY + dy
 
         // Weight step delays inversely with slope so flat segments take slightly longer
         val weights = FloatArray(n) { i ->
@@ -89,7 +96,7 @@ class CurvePlayer(
             val stepDelay = ((weights[i - 1] / weightSum) * totalMs).toLong().coerceAtLeast(4L)
             commands += MotionCommand(MotionEventType.MOVE, x, y, delayMs = stepDelay)
         }
-        commands += MotionCommand(MotionEventType.UP, config.endX, config.endY, delayMs = 0L)
+        commands += MotionCommand(MotionEventType.UP, finalEndX, finalEndY, delayMs = 0L)
         return commands
     }
 
@@ -111,7 +118,8 @@ class CurvePlayer(
         onPlayStarted(curve, config)
 
         val path = ArrayList<Pair<Float, Float>>(commands.size)
-        val spanX = (config.endX - config.startX).let { if (abs(it) < 1f) 1f else it }
+        val spanX = ((config.endX - config.startX) * config.xGain.coerceIn(0.10f, 1.50f))
+            .let { if (abs(it) < 1f) 1f else it }
         var executed = 0
 
         try {
@@ -137,7 +145,9 @@ class CurvePlayer(
             Result.success(executed)
         } catch (ce: CancellationException) {
             // Send a defensive UP event when stopped mid-gesture
-            runCatching { backend.exec(MotionCommand(MotionEventType.UP, config.endX, config.endY, 0L).toShellCommand()) }
+            val endX = config.startX + (config.endX - config.startX) * config.xGain.coerceIn(0.10f, 1.50f)
+            val endY = config.startY + (config.endY - config.startY) * config.yGain.coerceIn(0.10f, 1.50f)
+            runCatching { backend.exec(MotionCommand(MotionEventType.UP, endX, endY, 0L).toShellCommand()) }
             _lastStatus.value = "STOPPED ($executed/${commands.size})"
             onPlayFinished(false, "STOPPED")
             throw ce

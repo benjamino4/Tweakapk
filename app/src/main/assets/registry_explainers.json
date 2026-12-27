@@ -183,14 +183,14 @@
     "tier": "EXPERIMENTAL"
   },
   "prop.debug.hwui.*": {
-    "description": "HWUI rendering properties (read via getprop; write needs root).",
-    "gameEffect": "GPU rendering behavior; expert only.",
-    "tier": "ROOT"
+    "description": "HWUI rendering properties (read-only via getprop).",
+    "gameEffect": "GPU rendering behavior; read-only in non-root builds.",
+    "tier": "EXPERIMENTAL"
   },
   "sysfs:/sys/class/touchscreen/*": {
     "description": "Kernel touch driver attributes (report rate, grip, palm).",
-    "gameEffect": "Device-specific hardware tuning; mostly root-only; dangerous to write.",
-    "tier": "ROOT"
+    "gameEffect": "Device-specific hardware tuning; unavailable in non-root builds.",
+    "tier": "EXPERIMENTAL"
   },
   "cmd.appops.RUN_ANY_IN_BACKGROUND": {
     "description": "Per-app background execution op.",
@@ -225,7 +225,7 @@
   "cmd.thermalservice.override-status": {
     "description": "Override thermal status (careful).",
     "gameEffect": "Can mask throttling; risky — device may overheat. Expert only.",
-    "tier": "ROOT"
+    "tier": "EXPERIMENTAL"
   },
   "cmd.battery.saver": {
     "description": "Battery saver toggle via cmd battery.",

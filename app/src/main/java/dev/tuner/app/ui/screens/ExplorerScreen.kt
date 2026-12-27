@@ -466,12 +466,6 @@ private fun NamespaceTreePane(
             onClick = { onSelect(ExplorerNode.Namespace("prop", "props")) },
         )
         TreeRow(
-            label = "sysfs (root)",
-            count = 0,
-            selected = selectedNode == ExplorerNode.SysfsRoot,
-            onClick = { onSelect(ExplorerNode.SysfsRoot) },
-        )
-        TreeRow(
             label = "cmd services",
             count = servicesCount,
             selected = selectedNode == ExplorerNode.CmdServices,
@@ -582,8 +576,8 @@ private fun ExplorerDetailListPane(
         when (selectedNode) {
             ExplorerNode.SysfsRoot -> {
                 EmptyReasonBlock(
-                    title = "SOURCE_UNAVAILABLE: ROOT_SYSFS",
-                    body = "Sysfs enumeration requires ROOT tier (wired in later phase).",
+                    title = "SOURCE_UNAVAILABLE: NON_ROOT_BUILD",
+                    body = "Sysfs browsing is hidden in non-root builds.",
                 )
             }
 

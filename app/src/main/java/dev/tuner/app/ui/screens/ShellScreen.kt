@@ -95,7 +95,7 @@ fun ShellScreen(
             StatusBadge(
                 text = tier.name,
                 on = tier != ShellTier.EXPORT,
-                onColor = if (tier == ShellTier.ROOT) TunerColors.danger else TunerColors.accent,
+                onColor = TunerColors.accent,
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -205,7 +205,6 @@ fun ShellScreen(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             val prompt = when (tier) {
-                ShellTier.ROOT -> "#"
                 ShellTier.SHIZUKU -> "$"
                 ShellTier.EXPORT -> "E>"
             }
@@ -213,7 +212,6 @@ fun ShellScreen(
                 text = prompt,
                 style = TunerType.value13,
                 color = when (tier) {
-                    ShellTier.ROOT -> TunerColors.danger
                     ShellTier.SHIZUKU -> TunerColors.accent
                     ShellTier.EXPORT -> TunerColors.warn
                 },

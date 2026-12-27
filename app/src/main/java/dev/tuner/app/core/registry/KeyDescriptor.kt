@@ -41,7 +41,6 @@ data class KeyDescriptor(
                 val dcNs = namespace.removePrefix("device_config.")
                 dev.tuner.app.core.shell.CommandLibrary.formatAdbCommand("device_config put $dcNs $key $v")
             }
-            namespace == "prop" -> dev.tuner.app.core.shell.CommandLibrary.formatAdbCommand("setprop $key $v")
             namespace.startsWith("cmd.appops") -> dev.tuner.app.core.shell.CommandLibrary.formatAdbCommand("cmd appops set $key $v")
             else -> "# Unsupported write namespace: $namespace ($key=$v)"
         }
@@ -58,7 +57,6 @@ data class KeyDescriptor(
                 val dcNs = namespace.removePrefix("device_config.")
                 "device_config put $dcNs $key $safeVal"
             }
-            namespace == "prop" -> "setprop $key $safeVal"
             namespace.startsWith("cmd.appops.") -> {
                 val pkg = namespace.removePrefix("cmd.appops.")
                 "cmd appops set $pkg $key $safeVal"

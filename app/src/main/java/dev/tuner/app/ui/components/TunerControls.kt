@@ -53,9 +53,7 @@ fun TierChip(
     val color = when (tier) {
         KeyTier.REAL -> TunerColors.accent
         KeyTier.EXPERIMENTAL -> TunerColors.warn
-        KeyTier.ROOT -> TunerColors.danger
         KeyTier.SCRIPTED -> TunerColors.textPrimary
-        KeyTier.HOOK -> TunerColors.textMuted
     }
     val shape = RoundedCornerShape(2.dp)
     Box(
@@ -69,9 +67,7 @@ fun TierChip(
             text = when (tier) {
                 KeyTier.REAL -> "REAL"
                 KeyTier.EXPERIMENTAL -> "EXP"
-                KeyTier.ROOT -> "ROOT"
                 KeyTier.SCRIPTED -> "SCR"
-                KeyTier.HOOK -> "HOOK"
             },
             style = TunerType.monoSmall.copy(fontSize = 9.sp, letterSpacing = 0.06.sp),
             color = color,

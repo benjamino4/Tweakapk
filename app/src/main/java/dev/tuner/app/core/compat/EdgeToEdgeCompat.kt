@@ -3,6 +3,7 @@ package dev.tuner.app.core.compat
 import android.os.Build
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -24,3 +25,11 @@ object EdgeToEdgeCompat {
         }
     }
 }
+
+@Composable
+fun Modifier.safeSystemBars(): Modifier =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        this.windowInsetsPadding(WindowInsets.systemBars)
+    } else {
+        this
+    }

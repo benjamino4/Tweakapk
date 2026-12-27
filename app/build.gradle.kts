@@ -119,7 +119,7 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.shizuku.api)
   implementation(libs.shizuku.provider)
-  implementation(libs.libsu.core)
+  // libsu removed for strictly non-root build
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

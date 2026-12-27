@@ -30,15 +30,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tuner.app.core.curve.CurveModel
 import dev.tuner.app.core.curve.CurveSolver
 import dev.tuner.app.core.curve.GestureClass
-import dev.tuner.app.core.curve.HookBridge
-import dev.tuner.app.core.curve.HookStatus
 import dev.tuner.app.core.curve.ShaperParams
 import dev.tuner.app.core.curve.ShaperPreset
-import dev.tuner.app.core.curve.toHookPayload
 import dev.tuner.app.core.curve.toMotionScript
 import dev.tuner.app.core.curve.toSettingsKeys
 import dev.tuner.app.core.registry.KeyTier
-import dev.tuner.app.core.shell.ShellTier
 import dev.tuner.app.core.telemetry.ImpactSource
 import dev.tuner.app.di.AppGraph
 import dev.tuner.app.ui.components.MonoText
@@ -78,15 +74,6 @@ fun ShaperScreen(
     var playJob by remember { mutableStateOf<Job?>(null) }
     var playPath by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
     var editVersion by remember { mutableStateOf(0) }
-
-    val hookStatus = remember(shellTier) {
-        val raw = AppGraph.hookBridge.probe()
-        if (shellTier != ShellTier.ROOT && raw !is HookStatus.Available) {
-            HookStatus.Unavailable("${HookBridge.REASON_MISSING_MODULE} (ROOT required)")
-        } else {
-            raw
-        }
-    }
 
     val solverResult = remember(params.dragCurve) {
         CurveSolver.solve(params.dragCurve)
@@ -358,7 +345,7 @@ fun ShaperScreen(
             }
         }
 
-        // Tier Switch: REAL / SCRIPTED / HOOK
+        // Tier Switch: REAL / SCRIPTED
         Panel(
             backgroundColor = TunerColors.surface,
             borderColor = TunerColors.line,
@@ -369,17 +356,13 @@ fun ShaperScreen(
                     title = "OUTPUT TIER",
                     trailing = {
                         TierChip(
-                            tier = when (selectedTier) {
-                                "REAL" -> KeyTier.REAL
-                                "SCRIPTED" -> KeyTier.SCRIPTED
-                                else -> KeyTier.HOOK
-                            },
+                            tier = if (selectedTier == "REAL") KeyTier.REAL else KeyTier.SCRIPTED,
                         )
                     },
                 )
                 Segmented(
-                    options = listOf("REAL", "SCRIPTED", "HOOK"),
-                    selected = selectedTier,
+                    options = listOf("REAL", "SCRIPTED"),
+                    selected = if (selectedTier == "REAL") "REAL" else "SCRIPTED",
                     onSelect = { selectedTier = it },
                     modifier = Modifier.testTag("shaper_tier_switch"),
                 )
@@ -430,24 +413,6 @@ fun ShaperScreen(
                             )
                         }
                         CurveTestPad(playPath = playPath, progress = if (playingScript) 0.5f else 0f)
-                    }
-                    "HOOK" -> {
-                        val reason = (hookStatus as? HookStatus.Unavailable)?.reason
-                        MonoText(
-                            text = reason ?: "HOOK payload ready (${params.toHookPayload(activeClass).size} bytes)",
-                            style = TunerType.monoSmall,
-                            color = if (hookStatus.isAvailable) TunerColors.accent else TunerColors.textMuted,
-                        )
-                        TunerButton(
-                            label = "PUSH HOOK PAYLOAD",
-                            onClick = {
-                                AppGraph.hookBridge.setCurve(params.curveFor(activeClass))
-                                    .onSuccess { statusText = it }
-                                    .onFailure { statusText = it.message }
-                            },
-                            enabled = hookStatus.isAvailable,
-                            modifier = Modifier.fillMaxWidth().testTag("shaper_hook_button"),
-                        )
                     }
                 }
 

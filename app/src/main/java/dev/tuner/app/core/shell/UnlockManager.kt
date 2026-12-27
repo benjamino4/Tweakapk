@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.asStateFlow
 
 enum class BootstrapMethod(val label: String) {
     NONE("NONE"),
-    ROOT("ROOT"),
     WIRELESS_PAIRING("WIRELESS_PAIR"),
     PC_COMMAND("PC_ADB"),
     EXPORT("EXPORT"),
@@ -44,15 +43,15 @@ data class UnlockState(
     val shizukuStartOnBootDetected: Boolean? = null,
     val wizardDone: Boolean = false,
     val offlineBannerMessage: String? = null,
+    val savedPcCommand: String = "",
 )
 
 /**
- * Manages one-time ADB/Shizuku/Root unlock persistence across restarts and reboots.
+ * Manages one-time ADB/Shizuku unlock persistence across restarts and reboots.
  * Flags are read at launch, but trusted ONLY after a live backend probe succeeds.
  */
 class UnlockManager(
     private val store: UnlockFlagStore,
-    private val rootProbe: suspend () -> Boolean,
     private val shizukuProbe: suspend () -> Boolean,
     private val shizukuInstalledCheck: () -> Boolean,
     private val shizukuStartOnBootCheck: () -> Boolean? = { null },
@@ -149,7 +148,7 @@ class UnlockManager(
     val state: StateFlow<UnlockState> = _state.asStateFlow()
 
     /**
-     * Reads persisted flags, runs live root + Shizuku probes, and updates [state].
+     * Reads persisted flags, runs live Shizuku probe, and updates [state].
      * Never trusts persisted `unlock_granted` unless a live backend responds.
      */
     suspend fun probe(): UnlockState {
@@ -157,32 +156,19 @@ class UnlockManager(
         val api = apiLevelProvider()
         val installed = runCatching { shizukuInstalledCheck() }.getOrDefault(false)
         val startOnBoot = if (installed) runCatching { shizukuStartOnBootCheck() }.getOrNull() else null
-        val rootLive = runCatching { rootProbe() }.getOrDefault(false)
-        val shizukuLive = if (!rootLive) runCatching { shizukuProbe() }.getOrDefault(false) else false
+        val shizukuLive = runCatching { shizukuProbe() }.getOrDefault(false)
 
         val savedMethod = runCatching {
             BootstrapMethod.valueOf(persisted.unlockBootstrapMethod)
         }.getOrDefault(BootstrapMethod.NONE)
 
         val next = when {
-            rootLive -> {
-                val ts = clockMs()
-                store.saveUnlock(ShellTier.ROOT, granted = true, method = BootstrapMethod.ROOT, lastGrantedAt = ts)
-                UnlockState(
-                    tier = ShellTier.ROOT,
-                    granted = true,
-                    bootPersistent = true,
-                    lastGrantedAt = ts,
-                    bootstrapMethod = BootstrapMethod.ROOT,
-                    shizukuInstalled = installed,
-                    shizukuStartOnBootDetected = startOnBoot,
-                    wizardDone = persisted.wizardDone,
-                    offlineBannerMessage = null,
-                )
-            }
             shizukuLive -> {
                 val ts = clockMs()
-                val method = if (savedMethod == BootstrapMethod.NONE || savedMethod == BootstrapMethod.EXPORT) {
+                val method = if (
+                    savedMethod == BootstrapMethod.NONE ||
+                    savedMethod == BootstrapMethod.EXPORT
+                ) {
                     if (api >= Build.VERSION_CODES.R) BootstrapMethod.WIRELESS_PAIRING else BootstrapMethod.PC_COMMAND
                 } else {
                     savedMethod
@@ -191,13 +177,14 @@ class UnlockManager(
                 UnlockState(
                     tier = ShellTier.SHIZUKU,
                     granted = true,
-                    bootPersistent = startOnBoot == true,
+                    bootPersistent = false,
                     lastGrantedAt = ts,
                     bootstrapMethod = method,
                     shizukuInstalled = installed,
                     shizukuStartOnBootDetected = startOnBoot,
                     wizardDone = persisted.wizardDone,
                     offlineBannerMessage = null,
+                    savedPcCommand = persisted.savedPcCommand,
                 )
             }
             else -> {
@@ -213,6 +200,7 @@ class UnlockManager(
                     shizukuStartOnBootDetected = startOnBoot,
                     wizardDone = persisted.wizardDone,
                     offlineBannerMessage = banner,
+                    savedPcCommand = persisted.savedPcCommand,
                 )
             }
         }
@@ -231,7 +219,6 @@ class UnlockManager(
 
     /**
      * Version-aware grant flow:
-     * - Root live -> auto-granted
      * - Shizuku installed/running -> request Shizuku permission or open Shizuku start screen
      * - API 30+ -> wireless pairing step in wizard
      * - API 24-29 -> PC command block in wizard
@@ -257,7 +244,7 @@ class UnlockManager(
 
     /**
      * Handles BOOT_COMPLETED silently:
-     * - If root or Shizuku is already live -> auto-granted.
+     * - If Shizuku is already live -> auto-granted.
      * - If Shizuku is installed but not running -> posts one-tap restart notification.
      * - Otherwise -> no-op.
      */
@@ -280,6 +267,11 @@ class UnlockManager(
 
     suspend fun markCircleWizardDone(done: Boolean = true) {
         store.setCircleWizardDone(done)
+    }
+
+    suspend fun savePcCommand(cmd: String) {
+        store.savePcCommand(cmd)
+        _state.value = _state.value.copy(savedPcCommand = cmd)
     }
 
     suspend fun readPersistedFlags(): UnlockPersistedFlags = store.read()

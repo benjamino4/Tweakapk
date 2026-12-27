@@ -1,7 +1,5 @@
 package dev.tuner.app.core.lock
 
-import dev.tuner.app.core.curve.HookBridge
-import dev.tuner.app.core.curve.HookStatus
 import dev.tuner.app.core.shell.ShellBackend
 import dev.tuner.app.core.shell.ShellTier
 import kotlinx.coroutines.CancellationException
@@ -36,16 +34,14 @@ data class RepeatX3Report(
 )
 
 /**
- * Executes HeadLevelLock across REAL / SCRIPTED / HOOK tiers with safety guarantees:
+ * Executes HeadLevelLock across REAL / SCRIPTED tiers with safety guarantees:
  * - SCRIPTED: drag-down -> SnapBack return -> SnapBack hold (per bandMode) -> guaranteed UP in finally.
- * - HOOK: pushes config JSON to external LSPosed HookBridge (live clamp/tap-through).
  * - REAL: settings approximation fidelity note only.
  * - Watchdog force-releases UP after holdMs + 2000ms.
  */
 class HeadLevelExecutor(
     private val backendProvider: () -> ShellBackend,
     private val tierProvider: () -> ShellTier,
-    private val hookBridge: HookBridge,
     private val json: Json,
     private val scope: CoroutineScope,
     private val onEvent: (lock: HeadLevelLock, tag: String, detail: String) -> Unit = { _, _, _ -> },
@@ -161,34 +157,14 @@ class HeadLevelExecutor(
         activeEndPx = target
 
         if (tier == "REAL") {
-            val note = "REAL_APPROX: Live head-level clamping requires HOOK tier; adjust pointer_speed/touch_slop on Shaper screen."
+            val note = "REAL_APPROX: Live finger clamping is not available in non-root builds; tune Pointer Speed and Drag Start on SENSI."
             _lastStatus.value = note
             return@withContext HeadLevelExecResult(true, 0, target, "REAL", note = note)
         }
 
-        if (tier == "HOOK") {
-            val status = hookBridge.probe()
-            if (status !is HookStatus.Available) {
-                val msg = (status as? HookStatus.Unavailable)?.reason ?: HookBridge.REASON_MISSING_MODULE
-                _lastStatus.value = msg
-                return@withContext HeadLevelExecResult(false, 0, target, "HOOK", note = msg)
-            }
-            val payload = json.encodeToString(HeadLevelLock.serializer(), lock)
-            val res = hookBridge.setHeadLevelConfig(payload)
-            _lockedActive.value = res.isSuccess
-            onEvent(lock, "HOOK_CFG", if (res.isSuccess) "ACTIVE" else "ERR")
-            return@withContext HeadLevelExecResult(
-                succeeded = res.isSuccess,
-                commandsSent = if (res.isSuccess) 1 else 0,
-                endPointPx = target,
-                tierUsed = "HOOK",
-                note = res.getOrElse { it.message },
-            )
-        }
-
         // SCRIPTED tier
         if (tierProvider() == ShellTier.EXPORT) {
-            val err = "EXPORT_MODE: connect Shizuku or Root to run scripted test."
+            val err = "EXPORT_MODE: connect Shizuku to run scripted test."
             _lastStatus.value = err
             return@withContext HeadLevelExecResult(false, 0, target, "SCRIPTED", note = err)
         }

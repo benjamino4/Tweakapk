@@ -50,11 +50,16 @@ class LockCircleOverlay : Service() {
 
     companion object {
         const val ACTION_STOP = "dev.tuner.app.action.STOP_CIRCLE_OVERLAY"
+        const val ACTION_SET_EDIT_MODE = "dev.tuner.app.action.SET_CIRCLE_EDIT_MODE"
+        const val EXTRA_EDIT_MODE = "extra_edit_mode"
         const val IDLE_TIMEOUT_MS = 120_000L
         const val NOTIF_ID = 4302
 
         private val _runningFlow = MutableStateFlow(false)
         val runningFlow: StateFlow<Boolean> = _runningFlow.asStateFlow()
+
+        private val _editModeFlow = MutableStateFlow(false)
+        val editModeFlow: StateFlow<Boolean> = _editModeFlow.asStateFlow()
 
         @Volatile
         var editingCircle: LockCircle? = null
@@ -62,8 +67,10 @@ class LockCircleOverlay : Service() {
 
     private var windowManager: WindowManager? = null
     private var circleView: CircleCanvasView? = null
+    private var circleParams: WindowManager.LayoutParams? = null
     private var toolbarView: LinearLayout? = null
     private var labelChip: TextView? = null
+    private var editMode: Boolean = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private val idleShutdown = Runnable { stopSelf() }
 
@@ -95,12 +102,31 @@ class LockCircleOverlay : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_SET_EDIT_MODE -> {
+                setEditMode(intent.getBooleanExtra(EXTRA_EDIT_MODE, false))
+            }
         }
         resetIdleTimer()
         return START_NOT_STICKY
+    }
+
+    private fun setEditMode(enabled: Boolean) {
+        editMode = enabled
+        _editModeFlow.value = enabled
+        val wm = windowManager ?: return
+        val cv = circleView ?: return
+        val lp = circleParams ?: return
+        val baseFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        lp.flags = if (enabled) baseFlags else (baseFlags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        runCatching { wm.updateViewLayout(cv, lp) }
+        toolbarView?.visibility = if (enabled) View.VISIBLE else View.GONE
+        updateLabel()
+        cv.invalidate()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -143,22 +169,28 @@ class LockCircleOverlay : Service() {
         val overlayType = OverlayCompat.overlayType()
 
         val cView = CircleCanvasView(this)
+        val passThroughFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         val canvasParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            passThroughFlags,
             PixelFormat.TRANSLUCENT,
         )
+        circleParams = canvasParams
         runCatching { wm.addView(cView, canvasParams) }
         circleView = cView
 
-        val bar = buildToolbar()
+        val bar = buildToolbar().apply {
+            visibility = if (editMode) View.VISIBLE else View.GONE
+        }
         val barParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL

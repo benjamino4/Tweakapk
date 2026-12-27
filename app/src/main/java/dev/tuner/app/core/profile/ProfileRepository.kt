@@ -13,12 +13,21 @@ import java.io.File
 import java.util.UUID
 
 @Serializable
+data class AxisGainProfile(
+    val swipeXGain: Float = 1.0f,
+    val swipeYGain: Float = 1.0f,
+    val dragXGain: Float = 1.0f,
+    val dragYGain: Float = 1.0f,
+)
+
+@Serializable
 data class TunerProfile(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
     val values: Map<String, String>,
     val perGamePackage: String? = null,
     val createdAtMs: Long = System.currentTimeMillis(),
+    val axisGains: AxisGainProfile? = null,
 )
 
 data class ProfileApplySummary(
@@ -65,11 +74,13 @@ class ProfileRepository(
         name: String,
         values: Map<String, String>,
         perGamePackage: String? = null,
+        axisGains: AxisGainProfile? = null,
     ): TunerProfile {
         val profile = TunerProfile(
             name = name.trim().ifEmpty { "PROFILE_${_profiles.value.size + 1}" },
             values = values,
             perGamePackage = perGamePackage?.takeIf { it.isNotBlank() },
+            axisGains = axisGains,
         )
         synchronized(lock) {
             val next = _profiles.value + profile
@@ -77,6 +88,43 @@ class ProfileRepository(
             persist(next)
         }
         return profile
+    }
+
+    /**
+     * Saves independent SWIPE / DRAG X/Y gain ratios to the active profile JSON
+     * (or creates/updates a default "XY_CURVE" profile if none is active).
+     */
+    fun saveAxisGains(gains: AxisGainProfile): TunerProfile {
+        synchronized(lock) {
+            val activeId = _activeProfileId.value
+            val existing = _profiles.value.firstOrNull { it.id == activeId }
+                ?: _profiles.value.firstOrNull { it.name == "XY_CURVE" }
+            if (existing != null) {
+                val updated = existing.copy(axisGains = gains)
+                val next = _profiles.value.map { if (it.id == existing.id) updated else it }
+                _profiles.value = next
+                persist(next)
+                return updated
+            }
+            val created = TunerProfile(
+                name = "XY_CURVE",
+                values = emptyMap(),
+                axisGains = gains,
+            )
+            val next = _profiles.value + created
+            _profiles.value = next
+            _activeProfileId.value = created.id
+            onActiveProfileChanged(created.name)
+            persist(next)
+            return created
+        }
+    }
+
+    fun loadLatestAxisGains(): AxisGainProfile {
+        val activeId = _activeProfileId.value
+        val active = _profiles.value.firstOrNull { it.id == activeId }?.axisGains
+        if (active != null) return active
+        return _profiles.value.lastOrNull { it.axisGains != null }?.axisGains ?: AxisGainProfile()
     }
 
     fun deleteProfile(id: String) {

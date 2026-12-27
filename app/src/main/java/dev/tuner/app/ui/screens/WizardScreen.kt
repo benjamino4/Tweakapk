@@ -87,7 +87,6 @@ fun WizardScreen(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 SectionHeader(title = "CAPABILITIES")
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StatusBadge(text = "ROOT", on = caps.hasRoot)
                     StatusBadge(text = "SHIZUKU", on = caps.hasShizuku)
                     StatusBadge(text = "OVERLAY", on = caps.hasOverlay)
                     StatusBadge(text = "A11Y", on = caps.hasAccessibility)
@@ -128,17 +127,6 @@ fun WizardScreen(
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 cm?.setPrimaryClip(ClipData.newPlainText("TUNER Command", cmd))
                                 message = "COPIED: ${cmd.take(40)}"
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if (current is BootstrapStep.PcCommand) {
-                        TunerButton(
-                            label = "EXPORT start.sh",
-                            onClick = {
-                                ShizukuBootstrap.generateStartShAsset(context)
-                                    .onSuccess { message = "WROTE ${it.absolutePath}" }
-                                    .onFailure { message = "ERR: ${it.message}" }
                             },
                             modifier = Modifier.fillMaxWidth(),
                         )

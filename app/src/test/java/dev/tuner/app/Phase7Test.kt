@@ -7,6 +7,7 @@ import dev.tuner.app.core.curve.CurvePlayer
 import dev.tuner.app.core.curve.CurvePreset
 import dev.tuner.app.core.curve.CurveSolver
 import dev.tuner.app.core.curve.MotionEventType
+import dev.tuner.app.core.curve.toMotionScript
 import dev.tuner.app.core.shell.FakeShellBackend
 import dev.tuner.app.core.shell.ShellResult
 import dev.tuner.app.core.shell.ShellTier
@@ -49,10 +50,10 @@ class Phase7Test {
         val baseline = BaselineCalibration(pointerSpeed = 0, touchSlop = 8, density = 420)
         val linearRes = CurveSolver.solve(target = linear, baseline = baseline)
         assertTrue("Expected high fidelity for linear curve, got ${linearRes.fidelityScore}", linearRes.fidelityScore >= 70)
-        assertFalse(linearRes.needsHook)
+        assertFalse(linearRes.approximateMatch)
         assertEquals(3, linearRes.deltas.size)
 
-        // Sharp non-empirical step/jump curve should trigger hook recommendation
+        // Sharp non-empirical step/jump curve should trigger approximate-match notice
         val step = CurveModel(
             preset = CurvePreset.CUSTOM,
             points = listOf(
@@ -67,9 +68,9 @@ class Phase7Test {
         )
         val stepRes = CurveSolver.solve(target = step, baseline = baseline)
         assertTrue("Expected low fidelity for discontinuous curve, got ${stepRes.fidelityScore}", stepRes.fidelityScore < 70)
-        assertTrue(stepRes.needsHook)
+        assertTrue(stepRes.approximateMatch)
         assertNotNull(stepRes.recommendation)
-        assertTrue(stepRes.recommendation!!.contains("LSPosed"))
+        assertTrue(stepRes.recommendation!!.contains("non-root", ignoreCase = true) || stepRes.recommendation!!.contains("scripted", ignoreCase = true))
     }
 
     @Test
@@ -115,5 +116,57 @@ class Phase7Test {
             CurvePlayConfig(sampleCount = 8, totalDurationMs = 100L),
         )
         assertTrue(res.isFailure)
+    }
+
+    @Test
+    fun xyDragGainAppliesIndependentlyBeforeEasingAndPersistsToProfile() {
+        val fake = FakeShellBackend(fakeTier = ShellTier.SHIZUKU, available = true)
+        val player = CurvePlayer(backendProvider = { fake }, tierProvider = { ShellTier.SHIZUKU })
+        val cfg = CurvePlayConfig(
+            sampleCount = 8,
+            totalDurationMs = 120L,
+            startX = 100f,
+            startY = 500f,
+            endX = 300f, // base dx = +200
+            endY = 300f, // base dy = -200
+            xGain = 0.80f, // scaled dx = +160 -> finalX = 260
+            yGain = 1.20f, // scaled dy = -240 -> finalY = 260
+        )
+        val cmds = player.buildCommands(CurveModel.fromPreset(CurvePreset.LINEAR), cfg)
+        assertEquals(260f, cmds.last().x, 0.5f)
+        assertEquals(260f, cmds.last().y, 0.5f)
+
+        val shaper = dev.tuner.app.core.curve.ShaperParams(
+            swipeXGain = 1.25f,
+            swipeYGain = 1.00f,
+            dragXGain = 1.00f,
+            dragYGain = 1.35f,
+            swipeLimit = 1.0f,
+            dragLimit = 1.0f,
+        )
+        assertEquals(0.80f, shaper.yxRatioFor(dev.tuner.app.core.curve.GestureClass.SWIPE), 0.01f)
+        assertEquals(1.35f, shaper.yxRatioFor(dev.tuner.app.core.curve.GestureClass.DRAG), 0.01f)
+
+        val swipeScript = shaper.toMotionScript(
+            cls = dev.tuner.app.core.curve.GestureClass.SWIPE,
+            start = 100f to 500f,
+            end = 300f to 300f,
+        )
+        val dragScript = shaper.toMotionScript(
+            cls = dev.tuner.app.core.curve.GestureClass.DRAG,
+            start = 100f to 500f,
+            end = 300f to 300f,
+        )
+        assertEquals("input motionevent UP 350 300", swipeScript.last())
+        assertEquals("input motionevent UP 300 230", dragScript.last())
+
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val repo = dev.tuner.app.core.profile.ProfileRepository(json = json)
+        val gains = dev.tuner.app.core.profile.AxisGainProfile(1.25f, 1.00f, 1.00f, 1.35f)
+        repo.saveAxisGains(gains)
+        val exported = repo.exportJson()
+        val repo2 = dev.tuner.app.core.profile.ProfileRepository(json = json)
+        assertTrue(repo2.importJson(exported).isSuccess)
+        assertEquals(gains, repo2.loadLatestAxisGains())
     }
 }

@@ -10,32 +10,30 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 data class ShellRouterState(
     val currentTier: ShellTier = ShellTier.EXPORT,
     val shizukuStatus: ShizukuStatus = ShizukuStatus.NOT_RUNNING,
-    val rootStatus: RootStatus = RootStatus.UNCHECKED,
     val probing: Boolean = false,
 ) {
     val isUnlocked: Boolean
-        get() = currentTier == ShellTier.ROOT || currentTier == ShellTier.SHIZUKU
+        get() = currentTier == ShellTier.SHIZUKU
 }
 
 /**
- * Selects active shell backend by strict priority: ROOT > SHIZUKU > EXPORT.
+ * Selects active shell backend by strict priority: SHIZUKU > EXPORT.
  * Exposes live tier/status flows and re-probes on demand or app resume.
  */
 class ShellRouter(
-    private val rootBackend: ShellBackend,
     private val shizukuBackend: ShellBackend,
     private val exportBackend: ShellBackend,
     private val scope: CoroutineScope,
     private val onStatusSynced: (
         tier: ShellTier,
         adbConnected: Boolean,
-        rootAvailable: Boolean,
         lastCommandStatus: String?,
-    ) -> Unit = { _, _, _, _ -> },
+    ) -> Unit = { _, _, _ -> },
 ) {
     private val probeMutex = Mutex()
 
@@ -59,9 +57,6 @@ class ShellRouter(
     val shizukuBackendTyped: ShizukuBackend?
         get() = shizukuBackend as? ShizukuBackend
 
-    val rootBackendTyped: RootBackend?
-        get() = rootBackend as? RootBackend
-
     fun bindLifecycle() {
         shizukuBackendTyped?.registerListeners()
         scope.launch(Dispatchers.IO) {
@@ -77,24 +72,12 @@ class ShellRouter(
         shizukuBackendTyped?.requestPermission()
     }
 
-    fun requestRootProbe() {
-        scope.launch(Dispatchers.IO) {
-            rootBackendTyped?.probeRoot(allowPrompt = true)
-            reprobe()
-        }
-    }
-
     suspend fun reprobe(): ShellTier = probeMutex.withLock {
         _routerState.value = _routerState.value.copy(probing = true)
 
-        val rootAvailable = runCatching { rootBackend.isAvailable() }.getOrDefault(false)
         val shizukuAvailable = runCatching { shizukuBackend.isAvailable() }.getOrDefault(false)
 
-        val chosen: ShellBackend = when {
-            rootAvailable -> rootBackend
-            shizukuAvailable -> shizukuBackend
-            else -> exportBackend
-        }
+        val chosen: ShellBackend = if (shizukuAvailable) shizukuBackend else exportBackend
 
         val tier = chosen.tier()
         _activeBackendRef.value = chosen
@@ -103,21 +86,18 @@ class ShellRouter(
 
         val shizukuStatus = shizukuBackendTyped?.status?.value
             ?: if (shizukuAvailable) ShizukuStatus.GRANTED else ShizukuStatus.NOT_RUNNING
-        val rootStatus = rootBackendTyped?.status?.value
-            ?: if (rootAvailable) RootStatus.AVAILABLE else RootStatus.UNAVAILABLE
 
         _routerState.value = ShellRouterState(
             currentTier = tier,
             shizukuStatus = shizukuStatus,
-            rootStatus = rootStatus,
             probing = false,
         )
 
-        onStatusSynced(tier, shizukuAvailable, rootAvailable, null)
+        onStatusSynced(tier, shizukuAvailable, null)
         tier
     }
 
-    suspend fun exec(cmd: String): ShellResult {
+    suspend fun exec(cmd: String): ShellResult = withContext(Dispatchers.IO) {
         val result = activeBackend.exec(cmd)
         val tier = activeBackend.tier()
         val label = when {
@@ -128,13 +108,12 @@ class ShellRouter(
         onStatusSynced(
             tier,
             _routerState.value.shizukuStatus == ShizukuStatus.GRANTED,
-            _routerState.value.rootStatus == RootStatus.AVAILABLE,
             label,
         )
-        return result
+        result
     }
 
-    suspend fun exec(cmd: String, timeoutMs: Long): ShellResult {
+    suspend fun exec(cmd: String, timeoutMs: Long): ShellResult = withContext(Dispatchers.IO) {
         val result = activeBackend.exec(cmd, timeoutMs)
         val tier = activeBackend.tier()
         val label = when {
@@ -145,10 +124,9 @@ class ShellRouter(
         onStatusSynced(
             tier,
             _routerState.value.shizukuStatus == ShizukuStatus.GRANTED,
-            _routerState.value.rootStatus == RootStatus.AVAILABLE,
             label,
         )
-        return result
+        result
     }
 
     suspend fun execStreaming(
@@ -165,7 +143,6 @@ class ShellRouter(
         onStatusSynced(
             tier,
             _routerState.value.shizukuStatus == ShizukuStatus.GRANTED,
-            _routerState.value.rootStatus == RootStatus.AVAILABLE,
             label,
         )
         return result

@@ -316,15 +316,7 @@ class SysfsTouchSource(
     override suspend fun availability(): SourceAvailability {
         val tier = tierProvider()
         exportUnavailable(tier)?.let { return it }
-        if (tier != ShellTier.ROOT) {
-            return SourceAvailability.NeedsRoot("/sys/class/touchscreen/* requires ROOT tier.")
-        }
-        val res = backendProvider().exec("ls /sys/class/touchscreen")
-        return if (res.isSuccess && res.stdout.isNotBlank()) {
-            SourceAvailability.Available
-        } else {
-            SourceAvailability.Blocked("No touchscreen sysfs nodes exposed by kernel.")
-        }
+        return SourceAvailability.NeedsRoot("/sys/class/touchscreen/* is unavailable in non-root builds.")
     }
 
     override fun samples(): Flow<Sample> = flow<Sample> {

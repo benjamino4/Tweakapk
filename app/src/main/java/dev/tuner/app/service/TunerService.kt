@@ -13,9 +13,22 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.example.R
 import dev.tuner.app.MainActivity
+import dev.tuner.app.core.compat.ForegroundServiceCompat
+import dev.tuner.app.core.compat.TunerNotifications
 import dev.tuner.app.core.registry.PendingAutoRevert
 import dev.tuner.app.di.AppGraph
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Foreground service hosting:
@@ -34,6 +47,11 @@ class TunerService : Service() {
         const val NOTIF_ID_LOCK = 4105
 
         const val ACTION_START = "dev.tuner.app.action.START"
+        const val ACTION_STOP = "dev.tuner.app.STOP_SERVICE"
+        const val ACTION_HOLD_START = "dev.tuner.app.HOLD_START"
+        const val ACTION_HOLD_STOP = "dev.tuner.app.HOLD_STOP"
+        const val EXTRA_LOCK_ID = "lock_id"
+        const val EXTRA_HOLD_MS = "hold_ms"
         const val ACTION_RESET_ALL = "dev.tuner.app.action.RESET_ALL"
         const val ACTION_KEEP_REVERT = "dev.tuner.app.action.KEEP_REVERT"
         const val ACTION_CANCEL_REVERT = "dev.tuner.app.action.CANCEL_REVERT"
@@ -42,6 +60,12 @@ class TunerService : Service() {
         const val ACTION_UNDO_AUTO_PROFILE = "dev.tuner.app.action.UNDO_AUTO_PROFILE"
         const val ACTION_EXEC_LOCK = "dev.tuner.app.action.EXEC_LOCK"
         const val ACTION_PANIC_RELEASE = "dev.tuner.app.action.PANIC_RELEASE"
+
+        private val _holdActive = MutableStateFlow(false)
+        val holdActive: StateFlow<Boolean> = _holdActive.asStateFlow()
+
+        private val _activeLockName = MutableStateFlow<String?>(null)
+        val activeLockName: StateFlow<String?> = _activeLockName.asStateFlow()
 
         fun ensureChannels(context: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -177,25 +201,57 @@ class TunerService : Service() {
         }
     }
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var holdJob: Job? = null
+    private var watchdogJob: Job? = null
+    private var isForegroundStarted = false
+
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        AppGraph.init(applicationContext)
+        TunerNotifications.ensureChannels(this)
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ensureChannels(this)
-        val dirtyCount = AppGraph.registryRepository.dirtyKeys.value.size
-        val statusNotif = buildStatusNotification(this, dirtyCount)
+        if (intent?.action == ACTION_STOP) {
+            releaseAnyHold("stop")
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            isForegroundStarted = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
 
-        dev.tuner.app.core.compat.ForegroundServiceCompat.startForegroundCompat(
+        val dirtyCount = AppGraph.registryRepository.dirtyKeys.value.size
+        val statusNotif = if (_holdActive.value) {
+            TunerNotifications.buildServiceNotification(this, dirtyCount, true, _activeLockName.value)
+        } else {
+            buildStatusNotification(this, dirtyCount)
+        }
+
+        ForegroundServiceCompat.startForegroundCompat(
             service = this,
             notificationId = NOTIF_ID_STATUS,
             notification = statusNotif,
         )
+        isForegroundStarted = true
 
         when (intent?.action) {
+            ACTION_HOLD_START -> {
+                val lockId = intent.getStringExtra(EXTRA_LOCK_ID)
+                val holdMs = intent.getIntExtra(EXTRA_HOLD_MS, 600).coerceAtLeast(0)
+                startHold(lockId, holdMs)
+            }
+            ACTION_HOLD_STOP -> {
+                releaseAnyHold("hold_stop")
+            }
             ACTION_RESET_ALL -> {
                 AppGraph.ioScope.launch {
-                    AppGraph.registryRepository.restoreAll()
+                    AppGraph.boostEngine.restoreAll()
                     AppGraph.updateSystemStatus {
-                        it.copy(activeProfile = "NONE", lastCommandStatus = "RESET_ALL")
+                        it.copy(activeProfile = "NONE", lastCommandStatus = "RESTORE_ALL")
                     }
                     syncDirtyNotification(this@TunerService, AppGraph.registryRepository.dirtyKeys.value.size)
                 }
@@ -285,6 +341,7 @@ class TunerService : Service() {
                 }
             }
             ACTION_PANIC_RELEASE -> {
+                releaseAnyHold("panic")
                 AppGraph.lockExecutor.panicRelease()
                 AppGraph.headLevelExecutor.panicRelease()
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -292,5 +349,79 @@ class TunerService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    private fun startHold(lockId: String?, holdMs: Int) {
+        releaseAnyHold("restart")
+        _holdActive.value = true
+        _activeLockName.value = lockId
+        refreshHoldForeground()
+
+        watchdogJob = serviceScope.launch {
+            delay(holdMs.toLong() + 2_000L)
+            if (_holdActive.value) {
+                releaseAnyHold("watchdog")
+            }
+        }
+
+        holdJob = serviceScope.launch {
+            try {
+                val deadline = System.currentTimeMillis() + holdMs
+                while (System.currentTimeMillis() < deadline && _holdActive.value) {
+                    val (x, y) = AppGraph.holdCoords.value
+                    AppGraph.shellRouter.exec("input motionevent MOVE ${x.toInt()} ${y.toInt()}", 1_500L)
+                    delay(32L)
+                }
+            } finally {
+                withContext(NonCancellable) {
+                    runCatching {
+                        AppGraph.shellRouter.exec("input motionevent UP 0 0", 1_500L)
+                    }
+                }
+                _holdActive.value = false
+                _activeLockName.value = null
+                if (isForegroundStarted) refreshHoldForeground()
+            }
+        }
+    }
+
+    private fun releaseAnyHold(reason: String) {
+        val wasActive = _holdActive.value
+        holdJob?.cancel()
+        watchdogJob?.cancel()
+        holdJob = null
+        watchdogJob = null
+        _holdActive.value = false
+        _activeLockName.value = null
+        if (wasActive) {
+            serviceScope.launch {
+                runCatching {
+                    AppGraph.shellRouter.exec("input motionevent UP 0 0", 1_500L)
+                }
+            }
+        }
+        if (isForegroundStarted) refreshHoldForeground()
+    }
+
+    private fun refreshHoldForeground() {
+        val dirtyCount = AppGraph.registryRepository.dirtyKeys.value.size
+        val n = TunerNotifications.buildServiceNotification(
+            context = this,
+            dirtyCount = dirtyCount,
+            holdActive = _holdActive.value,
+            holdName = _activeLockName.value,
+        )
+        ForegroundServiceCompat.startForegroundCompat(this, NOTIF_ID_STATUS, n)
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        releaseAnyHold("task_removed")
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        releaseAnyHold("destroy")
+        serviceScope.cancel()
+        super.onDestroy()
     }
 }

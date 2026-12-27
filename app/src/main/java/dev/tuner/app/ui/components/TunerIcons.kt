@@ -34,8 +34,10 @@ import kotlin.math.sin
 
 enum class TunerIconKind {
     TUNER,
+    BOOST,
     EXPLORER,
     CURVE,
+    PRO,
     SHAPER,
     LOCK,
     SHELL,
@@ -237,6 +239,54 @@ private fun DrawScope.drawIconGeometry(
                 cap = StrokeCap.Square,
             )
             drawCircle(color = primary, radius = 1.4.dp.toPx(), center = Offset(cx, cy))
+        }
+
+        TunerIconKind.BOOST -> {
+            // Precision geometric lightning bolt inside square reticle corners
+            val bolt = Path().apply {
+                moveTo(w * 0.56f, h * 0.14f)
+                lineTo(w * 0.24f, h * 0.54f)
+                lineTo(w * 0.48f, h * 0.54f)
+                lineTo(w * 0.42f, h * 0.86f)
+                lineTo(w * 0.76f, h * 0.44f)
+                lineTo(w * 0.52f, h * 0.44f)
+                close()
+            }
+            drawPath(bolt, color = primary, style = stroke)
+            if (progress > 0.2f && !fillDepth) {
+                drawLine(
+                    color = secondary,
+                    start = Offset(w * 0.14f, h * 0.14f),
+                    end = Offset(w * 0.26f, h * 0.14f),
+                    strokeWidth = 1.dp.toPx(),
+                )
+                drawLine(
+                    color = secondary,
+                    start = Offset(w * 0.74f, h * 0.86f),
+                    end = Offset(w * 0.86f, h * 0.86f),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
+        }
+
+        TunerIconKind.PRO -> {
+            // Precision 2x2 hairline grid of instrument modules
+            val gap = w * 0.10f
+            val box = (w * 0.68f - gap) / 2f
+            val x0 = w * 0.16f
+            val y0 = h * 0.16f
+            drawRect(primary, Offset(x0, y0), Size(box, box), style = stroke)
+            drawRect(secondary, Offset(x0 + box + gap, y0), Size(box, box), style = stroke)
+            drawRect(secondary, Offset(x0, y0 + box + gap), Size(box, box), style = stroke)
+            drawRect(primary, Offset(x0 + box + gap, y0 + box + gap), Size(box, box), style = stroke)
+            if (!fillDepth) {
+                val dot = 1.4.dp.toPx()
+                drawRect(
+                    color = primary,
+                    topLeft = Offset(x0 + box / 2f - dot / 2f, y0 + box / 2f - dot / 2f),
+                    size = Size(dot, dot),
+                )
+            }
         }
 
         TunerIconKind.EXPLORER -> {

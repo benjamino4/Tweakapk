@@ -28,8 +28,8 @@ private data class ShellPrefs(
 
 /**
  * Command safety filter protecting against destructive shell actions.
- * Expert mode unlocks explicit confirmation dialogs for dangerous patterns
- * (except setprop ro.*, which additionally requires ROOT tier).
+ * Expert mode unlocks explicit confirmation dialogs for dangerous patterns.
+ * Root-only commands (setprop, su, /sys/, mount, setenforce) are always blocked.
  */
 class Safety(
     private val json: Json? = null,
@@ -63,15 +63,9 @@ class Safety(
             return gate("WM_SIZE_RESET", "Resets logical display resolution; confirm before executing.", normalized, expertModeEnabled)
         }
 
-        // 3. pm uninstall targeting system packages or core android namespaces
-        if (lower.contains("pm uninstall") && (
-                lower.contains("com.android.") ||
-                    lower.contains("android") ||
-                    lower.contains("--user 0") ||
-                    lower.contains("com.google.android.")
-                )
-        ) {
-            return gate("PM_UNINSTALL_SYS", "Uninstalling a system or core package can break device boot/UI.", normalized, expertModeEnabled)
+        // 3. Any pm uninstall command
+        if (lower.contains("pm uninstall")) {
+            return gate("PM_UNINSTALL_SYS", "Uninstalling packages can break device apps, boot, or UI.", normalized, expertModeEnabled)
         }
 
         // 4. settings put on critical provisioning/setup keys
@@ -85,16 +79,18 @@ class Safety(
             return gate("CRITICAL_SETTING", "Modifying provisioning/setupwizard keys can lock device setup state.", normalized, expertModeEnabled)
         }
 
-        // 5. setprop ro.* requires BOTH root AND expert mode
-        if (Regex("""\bsetprop\s+ro\.""").containsMatchIn(lower)) {
-            if (tier != ShellTier.ROOT) {
-                return SafetyVerdict.Blocked(
-                    ruleId = "SETPROP_RO_NO_ROOT",
-                    reason = "setprop ro.* requires ROOT tier AND Expert mode.",
-                    command = normalized,
-                )
+        // 5. Root-only commands are always blocked in non-root builds
+        if (isRootOnly(normalized)) {
+            val ruleId = if (Regex("""\bsetprop\s+ro\.""").containsMatchIn(lower)) {
+                "SETPROP_RO_NO_ROOT"
+            } else {
+                "ROOT_ONLY_BLOCKED"
             }
-            return gate("SETPROP_RO", "Modifying read-only ro.* property requires explicit confirmation.", normalized, expertModeEnabled)
+            return SafetyVerdict.Blocked(
+                ruleId = ruleId,
+                reason = "Root-only command blocked in non-root build.",
+                command = normalized,
+            )
         }
 
         // 6. svc power reboot / shutdown
@@ -108,6 +104,20 @@ class Safety(
         }
 
         return SafetyVerdict.Allowed
+    }
+
+    fun requiresAutoRevert(command: String): Boolean {
+        val c = command.trim().lowercase()
+        return c.startsWith("wm size ") || c.startsWith("wm density ")
+    }
+
+    fun isRootOnly(command: String): Boolean {
+        val c = command.trim().lowercase()
+        return Regex("""\bsetprop\b""").containsMatchIn(c) ||
+            Regex("""(^|[;&|\s])su(\s|$)""").containsMatchIn(c) ||
+            c.contains("/sys/") ||
+            Regex("""(^|[;&|\s])mount(\s|$)""").containsMatchIn(c) ||
+            Regex("""\bsetenforce\b""").containsMatchIn(c)
     }
 
     private fun gate(

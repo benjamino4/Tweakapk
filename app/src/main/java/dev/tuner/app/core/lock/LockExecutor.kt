@@ -2,11 +2,14 @@ package dev.tuner.app.core.lock
 
 import dev.tuner.app.core.curve.ShaperParams
 import dev.tuner.app.core.shell.ShellBackend
+import dev.tuner.app.core.shell.ShellRouter
 import dev.tuner.app.core.shell.ShellTier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,7 +40,15 @@ class LockExecutor(
     private val tierProvider: () -> ShellTier,
     private val scope: CoroutineScope,
     private val onEvent: (lock: LockPoint, tag: String) -> Unit = { _, _ -> },
+    private val router: ShellRouter? = null,
 ) {
+    constructor(router: ShellRouter) : this(
+        backendProvider = { router.activeBackend },
+        tierProvider = { router.currentTier.value },
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        router = router,
+    )
+
     companion object {
         const val WATCHDOG_EXTRA_MS = 2000L
         fun watchdogTimeoutMs(holdMs: Int): Long = holdMs.coerceAtLeast(0).toLong() + WATCHDOG_EXTRA_MS
@@ -227,6 +238,55 @@ class LockExecutor(
             sendGuaranteedUp(backend, target)
             _isExecuting.value = false
             _lastStatus.value = "PANIC_UP_SENT"
+        }
+    }
+
+    suspend fun executeScript(script: List<String>, holdMs: Int = 0) {
+        try {
+            for (cmd in script) {
+                execCommand(cmd, timeoutMs = 3_000L)
+            }
+            if (holdMs > 0) delay(holdMs.toLong())
+        } finally {
+            // ALWAYS release, even on error or cancellation
+            withContext(NonCancellable) {
+                execCommand("input motionevent UP 0 0", timeoutMs = 2_000L)
+            }
+        }
+    }
+
+    suspend fun buildAndRunReturn(
+        lock: HeadLevelLock,
+        fromY: Float,
+        x: Float,
+        screenW: Int,
+        screenH: Int,
+    ) {
+        val headPx = lock.headY * screenH
+        val fromPx = fromY * screenH
+        val xPx = x * screenW
+        val script = SnapBack.buildReturnScript(
+            fromY = fromPx,
+            headY = headPx,
+            returnMs = lock.returnMs,
+            samples = lock.returnSamples,
+            x = xPx,
+        ) + if (lock.bandMode == BandMode.SNAP_HOLD && lock.edgeBehavior == EdgeBehavior.HOLD) {
+            SnapBack.buildHoldScript(xPx, headPx, lock.holdMs, lock.holdRepeatMs)
+        } else {
+            emptyList()
+        }
+        executeScript(
+            script = script,
+            holdMs = if (lock.bandMode == BandMode.SNAP_HOLD) lock.holdMs + WATCHDOG_EXTRA_MS.toInt() else 0,
+        )
+    }
+
+    private suspend fun execCommand(cmd: String, timeoutMs: Long) {
+        if (router != null) {
+            router.exec(cmd, timeoutMs = timeoutMs)
+        } else {
+            backendProvider().exec(cmd, timeoutMs = timeoutMs)
         }
     }
 

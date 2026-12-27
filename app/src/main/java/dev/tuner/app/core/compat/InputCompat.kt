@@ -39,4 +39,23 @@ object InputCompat {
             }
         }
     }
+
+    fun supportsKeyeventLongpress(): Boolean = true
+
+    fun gestureCommand(
+        gesture: String,
+        x1: Int,
+        y1: Int,
+        x2: Int,
+        y2: Int,
+        durationMs: Int,
+    ): String = when (gesture) {
+        "swipe" -> "input swipe $x1 $y1 $x2 $y2 $durationMs"
+        "draganddrop" -> if (supportsDragAndDrop()) {
+            "input draganddrop $x1 $y1 $x2 $y2 $durationMs"
+        } else {
+            "input swipe $x1 $y1 $x2 $y2 $durationMs"
+        }
+        else -> "input tap $x1 $y1"
+    }
 }

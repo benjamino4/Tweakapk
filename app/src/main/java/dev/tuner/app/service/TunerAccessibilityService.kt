@@ -1,11 +1,17 @@
 package dev.tuner.app.service
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Intent
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import dev.tuner.app.core.lock.BandMode
+import dev.tuner.app.core.lock.LockExecutor
 import dev.tuner.app.core.lock.TriggerType
 import dev.tuner.app.core.telemetry.ImpactSource
 import dev.tuner.app.di.AppGraph
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -15,18 +21,28 @@ import kotlinx.coroutines.launch
  */
 class TunerAccessibilityService : AccessibilityService() {
 
+    companion object {
+        private val _foregroundPackage = MutableStateFlow<String?>(null)
+        val foregroundPackage: StateFlow<String?> = _foregroundPackage.asStateFlow()
+    }
+
     private var volUpDown = false
     private var volDownDown = false
     private var chordStartMs = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        runCatching { AppGraph.init(applicationContext) }
         runCatching { AppGraph.foregroundWatcher.onAccessibilityConnected() }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
+        if (pkg.isNotBlank() && pkg != packageName) {
+            _foregroundPackage.value = pkg
+            runCatching { AppGraph.autoProfileEngine.onForegroundChanged(pkg) }
+        }
         runCatching { AppGraph.foregroundWatcher.onAccessibilityWindowChanged(pkg) }
     }
 
@@ -57,22 +73,46 @@ class TunerAccessibilityService : AccessibilityService() {
             AppGraph.lockExecutor.panicRelease()
             return
         }
-        val lock = AppGraph.lockRepository.locks.value.firstOrNull { it.trigger == TriggerType.KEY_CHORD } ?: return
+        val lock = AppGraph.lockRepository.locks.value.firstOrNull { it.trigger == TriggerType.KEY_CHORD }
         val dm = resources.displayMetrics
-        AppGraph.impactTimeline.record(
-            keyId = "trigger.key_chord.${lock.name}",
-            before = null,
-            after = "FIRED",
-            source = ImpactSource.CURVE,
-        )
-        AppGraph.ioScope.launch {
-            AppGraph.lockExecutor.execute(
-                lock = lock,
-                startPoint = (dm.widthPixels * 0.25f) to (dm.heightPixels * 0.65f),
-                shaper = AppGraph.shaperParams.value,
-                screenWidth = dm.widthPixels,
-                screenHeight = dm.heightPixels,
+        if (lock != null) {
+            AppGraph.impactTimeline.record(
+                keyId = "trigger.key_chord.${lock.name}",
+                before = null,
+                after = "FIRED",
+                source = ImpactSource.CURVE,
             )
+            AppGraph.ioScope.launch {
+                AppGraph.lockExecutor.execute(
+                    lock = lock,
+                    startPoint = (dm.widthPixels * 0.25f) to (dm.heightPixels * 0.65f),
+                    shaper = AppGraph.shaperParams.value,
+                    screenWidth = dm.widthPixels,
+                    screenHeight = dm.heightPixels,
+                )
+            }
+            return
+        }
+
+        val headLock = AppGraph.activeLock.value ?: return
+        val (curX, _) = AppGraph.holdCoords.value
+        AppGraph.holdCoords.value = curX to (headLock.headY * dm.heightPixels)
+        if (headLock.bandMode == BandMode.SNAP_HOLD) {
+            val intent = Intent(this, TunerService::class.java)
+                .setAction(TunerService.ACTION_HOLD_START)
+                .putExtra(TunerService.EXTRA_LOCK_ID, headLock.id)
+                .putExtra(TunerService.EXTRA_HOLD_MS, headLock.holdMs)
+            runCatching { startService(intent) }
+        } else {
+            AppGraph.ioScope.launch {
+                LockExecutor(AppGraph.shellRouter).buildAndRunReturn(
+                    lock = headLock,
+                    fromY = headLock.headY,
+                    x = 0.5f,
+                    screenW = dm.widthPixels,
+                    screenH = dm.heightPixels,
+                )
+            }
         }
     }
 

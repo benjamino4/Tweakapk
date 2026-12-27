@@ -2,10 +2,9 @@ package dev.tuner.app.core.shell
 
 /**
  * Execution tier representing the active command backend.
- * Priority order: ROOT > SHIZUKU > EXPORT.
+ * Priority order: SHIZUKU > EXPORT.
  */
 enum class ShellTier {
-    ROOT,
     SHIZUKU,
     EXPORT,
 }

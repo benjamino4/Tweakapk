@@ -15,6 +15,16 @@ import java.io.File
 import kotlin.math.abs
 
 @Serializable
+data class RegistryAuditEntry(
+    val ts: Long,
+    val command: String,
+    val ok: Boolean,
+    val before: String?,
+    val after: String,
+    val error: String? = null,
+)
+
+@Serializable
 data class RegistryExportPayload(
     val version: Int = 1,
     val exportedAtMs: Long,
@@ -57,6 +67,7 @@ class RegistryRepository(
 
         private const val STOCK_FILE = "stock_snapshot.json"
         private const val FAVORITES_FILE = "favorites.json"
+        private const val AUDIT_RING_CAPACITY = 200
     }
 
     private val mutex = Mutex()
@@ -82,11 +93,36 @@ class RegistryRepository(
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
+    private val _auditEntries = MutableStateFlow<List<RegistryAuditEntry>>(emptyList())
+    val auditEntries: StateFlow<List<RegistryAuditEntry>> = _auditEntries.asStateFlow()
+
+    private fun recordWriteAudit(
+        keyId: String,
+        command: String,
+        ok: Boolean,
+        before: String?,
+        after: String,
+        resultTag: String,
+        detail: String?,
+        error: String? = null,
+    ) {
+        val entry = RegistryAuditEntry(
+            ts = System.currentTimeMillis(),
+            command = command,
+            ok = ok,
+            before = before,
+            after = after,
+            error = error,
+        )
+        _auditEntries.value = (listOf(entry) + _auditEntries.value).take(AUDIT_RING_CAPACITY)
+        onWriteAudit(keyId, before, after, resultTag, detail)
+    }
+
     suspend fun enumerate(): List<KeyDescriptor> = withContext(Dispatchers.IO) {
         val backend = backendProvider()
         val tier = tierProvider()
         if (tier == ShellTier.EXPORT) {
-            _lastError.value = "EXPORT_MODE: read-only, connect Shizuku or Root to enumerate live keys."
+            _lastError.value = "EXPORT_MODE: read-only, connect Shizuku to enumerate live keys."
             _keys.value = emptyList()
             _cmdServices.value = emptyList()
             _overlays.value = emptyList()
@@ -161,7 +197,6 @@ class RegistryRepository(
                 val id = "prop.$k"
                 val exp = explainers[id]
                 val isRo = k.startsWith("ro.")
-                val canRootWrite = tier == ShellTier.ROOT
                 result += KeyDescriptor(
                     id = id,
                     namespace = "prop",
@@ -170,18 +205,18 @@ class RegistryRepository(
                     currentValue = v,
                     defaultValue = exp?.defaultValue,
                     safeRange = exp?.safeRange(),
-                    tier = if (isRo) KeyTier.ROOT else (exp?.tier ?: KeyTier.REAL),
+                    tier = if (isRo) KeyTier.EXPERIMENTAL else (exp?.tier ?: KeyTier.REAL),
                     description = exp?.description ?: if (isRo) {
                         "Read-only Android system property (ro.*)."
                     } else {
-                        "Android system property — no bundled explainer"
+                        "Android system property (read-only in non-root build)."
                     },
                     gameEffect = exp?.gameEffect ?: DEFAULT_GAME_EFFECT,
-                    writable = !isRo && canRootWrite,
-                    unsupportedReason = when {
-                        isRo -> "ro.* property is read-only (requires root/remount)."
-                        !canRootWrite -> "setprop requires ROOT tier."
-                        else -> null
+                    writable = false,
+                    unsupportedReason = if (isRo) {
+                        "ro.* property is read-only."
+                    } else {
+                        "System properties are read-only in non-root build."
                     },
                     enumValues = exp?.enumValues ?: emptyList(),
                 )
@@ -238,8 +273,7 @@ class RegistryRepository(
 
     suspend fun probeWritable(d: KeyDescriptor): Boolean = withContext(Dispatchers.IO) {
         if (tierProvider() == ShellTier.EXPORT) return@withContext false
-        if (d.isReadOnlyProp) return@withContext false
-        if (d.namespace == "prop" && tierProvider() != ShellTier.ROOT) return@withContext false
+        if (d.isReadOnlyProp || d.namespace == "prop") return@withContext false
         if (!d.namespace.startsWith("device_config.")) return@withContext d.writable
 
         val current = read(d) ?: return@withContext false
@@ -267,25 +301,25 @@ class RegistryRepository(
         val writeCmd = d.toShellWriteCommand(value)
             ?: run {
                 val reason = "UNSUPPORTED_NAMESPACE: ${d.namespace}"
-                onWriteAudit(d.id, d.currentValue, value, "BLOCKED", reason)
+                recordWriteAudit(d.id, d.id, false, d.currentValue, value, "BLOCKED", reason, reason)
                 return@withContext WriteResult.Blocked(d.id, reason)
             }
 
         if (tier == ShellTier.EXPORT) {
             backend.exec(writeCmd)
-            onWriteAudit(d.id, d.currentValue, value, "EXPORT_LOGGED", writeCmd)
+            recordWriteAudit(d.id, writeCmd, false, d.currentValue, value, "EXPORT_LOGGED", writeCmd, "EXPORT_MODE")
             return@withContext WriteResult.ExportLogged(d.id, writeCmd)
         }
 
-        if (d.isReadOnlyProp && tier != ShellTier.ROOT) {
-            val reason = "READ_ONLY_PROP: ${d.key} requires ROOT."
-            onWriteAudit(d.id, d.currentValue, value, "BLOCKED", reason)
+        if (d.isReadOnlyProp) {
+            val reason = "READ_ONLY_PROP: ${d.key} is read-only in non-root builds."
+            recordWriteAudit(d.id, writeCmd, false, d.currentValue, value, "BLOCKED", reason, reason)
             return@withContext WriteResult.Blocked(d.id, reason)
         }
 
-        if (d.namespace == "prop" && tier != ShellTier.ROOT) {
-            val reason = "ROOT_REQUIRED: setprop blocked on ${tier.name}."
-            onWriteAudit(d.id, d.currentValue, value, "BLOCKED", reason)
+        if (d.namespace == "prop") {
+            val reason = "NON_ROOT_BLOCKED: setprop is disabled in non-root builds."
+            recordWriteAudit(d.id, writeCmd, false, d.currentValue, value, "BLOCKED", reason, reason)
             return@withContext WriteResult.Blocked(d.id, reason)
         }
 
@@ -303,7 +337,7 @@ class RegistryRepository(
         val writeRes = backend.exec(writeCmd)
         if (!writeRes.isSuccess) {
             val reason = writeRes.stderr.ifBlank { "WRITE_FAILED: exit ${writeRes.exitCode}" }
-            onWriteAudit(d.id, previous, value, "FAILED", reason)
+            recordWriteAudit(d.id, writeCmd, false, previous, value, "FAILED", reason, reason)
             return@withContext WriteResult.Failed(
                 keyId = d.id,
                 reason = reason,
@@ -321,7 +355,16 @@ class RegistryRepository(
                 }
             }
             val reason = "READBACK_MISMATCH: wrote '$value' but read '${readBack ?: "null"}'"
-            onWriteAudit(d.id, previous, value, if (rolledBack) "ROLLED_BACK" else "FAILED", reason)
+            recordWriteAudit(
+                d.id,
+                writeCmd,
+                false,
+                previous,
+                value,
+                if (rolledBack) "ROLLED_BACK" else "FAILED",
+                reason,
+                reason,
+            )
             return@withContext WriteResult.Failed(
                 keyId = d.id,
                 reason = reason,
@@ -345,7 +388,15 @@ class RegistryRepository(
             recomputeDirtyLocked()
         }
 
-        onWriteAudit(d.id, previous, value, "OK", "readBack=${readBack ?: value}")
+        recordWriteAudit(
+            d.id,
+            writeCmd,
+            true,
+            previous,
+            readBack ?: value,
+            "OK",
+            "readBack=${readBack ?: value}",
+        )
         if (triggerAutoRevert && d.isDangerous && previous != null && previous != value) {
             onDangerousWriteApplied(d, previous, value)
         }

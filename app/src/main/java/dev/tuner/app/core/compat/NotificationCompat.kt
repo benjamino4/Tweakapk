@@ -93,3 +93,102 @@ object NotificationCompat {
         return builder.build()
     }
 }
+
+object TunerNotifications {
+    const val CH_SERVICE = NotificationCompat.CHANNEL_STATUS
+    const val CH_RESET = NotificationCompat.CHANNEL_REVERT
+    const val CH_PROFILE = "profile"
+    const val ID_SERVICE = 1001
+    const val ID_RESTART = 1002
+
+    fun ensureChannels(context: Context) {
+        NotificationCompat.ensureChannels(context)
+        if (!NotificationCompat.requiresChannel()) return
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        nm.createNotificationChannel(
+            NotificationChannel(CH_PROFILE, "Profiles", NotificationManager.IMPORTANCE_DEFAULT),
+        )
+    }
+
+    fun buildServiceNotification(
+        context: Context,
+        dirtyCount: Int,
+        holdActive: Boolean,
+        holdName: String?,
+    ): Notification {
+        val open = PendingIntent.getActivity(
+            context,
+            0,
+            android.content.Intent(context, dev.tuner.app.MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val reset = PendingIntent.getService(
+            context,
+            1,
+            android.content.Intent(context, dev.tuner.app.service.TunerService::class.java)
+                .setAction(dev.tuner.app.service.TunerService.ACTION_RESET_ALL),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val panic = if (holdActive) {
+            PendingIntent.getService(
+                context,
+                2,
+                android.content.Intent(context, dev.tuner.app.service.TunerService::class.java)
+                    .setAction(dev.tuner.app.service.TunerService.ACTION_PANIC_RELEASE),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        } else {
+            null
+        }
+        val body = "Dirty: $dirtyCount" + if (holdActive) " · HOLD: ${holdName ?: "LOCK"}" else ""
+        return NotificationCompat.buildServiceNotification(
+            context = context,
+            title = "TUNER",
+            body = body,
+            contentIntent = open,
+            resetAction = reset,
+            panicAction = panic,
+        )
+    }
+
+    fun postRestartShizuku(context: Context) {
+        ensureChannels(context)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val launchIntent = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+            ?: android.content.Intent(context, dev.tuner.app.MainActivity::class.java)
+        val open = PendingIntent.getActivity(
+            context,
+            3,
+            launchIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = AndroidXNotificationCompat.Builder(context, CH_SERVICE)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("TUNER: backend offline")
+            .setContentText("Tap to restart Shizuku (no PC needed)")
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(ID_RESTART, n)
+    }
+
+    fun postProfileApplied(context: Context, profileName: String, pkg: String) {
+        ensureChannels(context)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val undo = PendingIntent.getBroadcast(
+            context,
+            4,
+            android.content.Intent(context, dev.tuner.app.service.ResetActionReceiver::class.java)
+                .setAction(dev.tuner.app.service.ResetActionReceiver.ACTION_UNDO_PROFILE),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = AndroidXNotificationCompat.Builder(context, CH_PROFILE)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("TUNER: profile applied")
+            .setContentText("$profileName for $pkg")
+            .addAction(0, "Undo", undo)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(1003, n)
+    }
+}

@@ -5,7 +5,6 @@ import dev.tuner.app.core.curve.CurvePreset
 import dev.tuner.app.core.curve.GestureClass
 import dev.tuner.app.core.curve.ShaperParams
 import dev.tuner.app.core.curve.ShaperPreset
-import dev.tuner.app.core.curve.toHookPayload
 import dev.tuner.app.core.curve.toMotionScript
 import dev.tuner.app.core.curve.toSettingsKeys
 import dev.tuner.app.core.lock.LockExecutor
@@ -155,16 +154,12 @@ class Phase75Test {
     }
 
     @Test
-    fun shaperMotionScriptAndHookPayloadAreValid() {
+    fun shaperMotionScriptIsValid() {
         val params = ShaperParams.fromPreset(ShaperPreset.S_CURVE)
         val cmds = params.toMotionScript(GestureClass.SWIPE, start = 100f to 200f, end = 500f to 200f)
         assertEquals(params.swipeSampleCount + 2, cmds.size)
         assertTrue(cmds.first().startsWith("input motionevent DOWN "))
         assertTrue(cmds.last().startsWith("input motionevent UP "))
-
-        val payload = params.toHookPayload(GestureClass.DRAG).toString(Charsets.UTF_8)
-        assertTrue(payload.contains("\"class\":\"DRAG\""))
-        assertTrue(payload.contains("\"lut\":["))
     }
 
     @Test

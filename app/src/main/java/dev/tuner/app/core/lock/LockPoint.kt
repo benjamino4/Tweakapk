@@ -5,15 +5,15 @@ import kotlinx.serialization.Serializable
 import java.util.UUID
 
 const val INPUT_SHAPER_COMPLIANCE_TEXT =
-    "This tool shapes Android input events only. It does not read, modify, or interact with game files or memory, and it does not capture the screen to detect enemies. Locks and circles are placed by you and are fixed. Live clamping of your finger and tap-through require HOOK tier (root + LSPosed). Non-root clamps scripted gestures only. Moving targets are tracked by your horizontal input; the band only prevents vertical drift. Headshot consistency depends on your placement and practice. Any feature that reads game state or screen to auto-aim is cheating and is not included."
+    "This tool shapes Android input events and system settings only. It does not read/modify game files or memory and does not capture the screen to detect enemies. Locks/circles are player placed. Non-root: scripted gestures and settings only. Live finger clamp and tap-through need root. Headshot consistency depends on your placement and practice. Auto-aim features are not included."
 
 val LOCK_HONEST_LIMITS: List<String> = listOf(
     "Circle/lock is player-placed and fixed. No enemy detection.",
-    "Live finger clamp + tap-through need HOOK tier (root).",
+    "Non-root build: scripted gestures and settings-level approximations only.",
+    "Live finger clamping and tap-through are not available without root.",
     "Stationary touch may time out; watchdog releases.",
     "Re-calibrate per weapon/engagement and after display change.",
     "Game sensitivity still applies on top of shaping.",
-    "HOOK tier: per-app, fragile across updates, anti-cheat policy is the game's call; not guaranteed undetected.",
 )
 
 @Serializable
@@ -28,7 +28,6 @@ enum class TriggerType(val label: String) {
     BUTTON("BTN"),
     GESTURE("GEST"),
     KEY_CHORD("KEY"),
-    HOOK("HOOK"),
 }
 
 /**

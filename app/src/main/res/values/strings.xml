@@ -9,7 +9,6 @@
     <string name="rail_collapse_cd">Collapse navigation rail</string>
     <string name="rail_expand_cd">Expand navigation rail</string>
     <string name="badge_adb">ADB</string>
-    <string name="badge_root">ROOT</string>
     <string name="badge_telemetry">TELEMETRY</string>
     <string name="service_tuner_desc">Keeps TUNER input tuning session and telemetry listeners active.</string>
     <string name="service_overlay_desc">Renders real-time floating input telemetry graph overlay.</string>

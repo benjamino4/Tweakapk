@@ -1,8 +1,7 @@
 package dev.tuner.app.core.compat
 
-import android.content.Context
 import android.os.Build
-import java.io.File
+import dev.tuner.app.core.shell.ShellRouter
 
 sealed interface BootstrapStep {
     val id: String
@@ -10,26 +9,18 @@ sealed interface BootstrapStep {
     val description: String
     val copyCommand: String?
 
-    data class RootGrant(
-        override val title: String = "GRANT ROOT ACCESS",
-        override val description: String = "Root detected. Approve TUNER in your superuser manager (Magisk / KernelSU / APatch) for full REAL + ROOT capabilities.",
-        override val copyCommand: String? = "su -c id",
-    ) : BootstrapStep {
-        override val id: String = "ROOT_GRANT"
-    }
-
     data class WirelessPairing(
-        override val title: String = "WIRELESS DEBUGGING PAIRING (API 30+)",
-        override val description: String = "Install Shizuku, enable Developer Options → Wireless Debugging, pair using the 6-digit code, then start Shizuku and tap Grant.",
-        override val copyCommand: String? = "adb shell sh /storage/emulated/0/Android/data/moe.shizuku.privileged.api/start.sh",
+        override val title: String = "WIRELESS DEBUGGING PAIRING (ANDROID 11+)",
+        override val description: String = "Install Shizuku, open Developer Options → Wireless Debugging, pair using the 6-digit code, then start Shizuku and return here to grant.",
+        override val copyCommand: String? = PC_ADB_COMMAND,
     ) : BootstrapStep {
         override val id: String = "WIRELESS_PAIRING"
     }
 
     data class PcCommand(
         val command: String = PC_ADB_COMMAND,
-        override val title: String = "PC ADB COMMAND (API 24-29)",
-        override val description: String = "Connect via USB with USB Debugging enabled, then run this one-time command on your computer after each reboot:",
+        override val title: String = "PC ADB COMMAND (ANDROID 10 / NON-ROOT)",
+        override val description: String = "Android 10 (non-root): run this once on PC with USB debugging. After reboot, run it again (one command). Android 11+: Wireless Debugging pairing instead.",
     ) : BootstrapStep {
         override val id: String = "PC_COMMAND"
         override val copyCommand: String = command
@@ -37,7 +28,7 @@ sealed interface BootstrapStep {
 
     data class ExportOnly(
         override val title: String = "EXPORT-ONLY FALLBACK",
-        override val description: String = "Without Root or Shizuku, TUNER can still design curves, shapers, locks, and export ADB commands/JSON scripts manually.",
+        override val description: String = "Without Shizuku, you can still inspect settings, design curves, and copy ADB commands manually.",
         override val copyCommand: String? = null,
     ) : BootstrapStep {
         override val id: String = "EXPORT_ONLY"
@@ -45,20 +36,19 @@ sealed interface BootstrapStep {
 
     companion object {
         const val PC_ADB_COMMAND =
-            "adb shell sh /storage/emulated/0/Android/data/moe.shizuku.privileged.api/start.sh"
+            "adb shell 'p=\$(pm path moe.shizuku.privileged.api | cut -d: -f2); d=\${p%/*}; lib=\$(find \"\$d/lib\" -name libshizuku.so 2>/dev/null | head -1); [ -n \"\$lib\" ] && \"\$lib\" || echo \"Shizuku lib not found\"'"
     }
 }
 
 object ShizukuBootstrap {
+
+    const val UNIVERSAL_PC_COMMAND: String = BootstrapStep.PC_ADB_COMMAND
 
     /**
      * Returns an ordered bootstrap plan suited for the device's API level and privileges.
      */
     fun bootstrapPlan(capabilities: Capabilities): List<BootstrapStep> {
         val steps = mutableListOf<BootstrapStep>()
-        if (capabilities.hasRoot) {
-            steps += BootstrapStep.RootGrant()
-        }
         if (capabilities.apiLevel >= Build.VERSION_CODES.R) {
             steps += BootstrapStep.WirelessPairing()
         } else {
@@ -68,17 +58,16 @@ object ShizukuBootstrap {
         return steps
     }
 
-    /**
-     * Copies assets/start.sh into getExternalFilesDir(null)/start.sh for the PC-command path.
-     */
-    fun generateStartShAsset(context: Context): Result<File> = runCatching {
-        val targetDir = context.getExternalFilesDir(null) ?: context.filesDir
-        val outFile = File(targetDir, "start.sh")
-        context.assets.open("start.sh").use { input ->
-            outFile.outputStream().use { output ->
-                input.copyTo(output)
-            }
+    suspend fun plan(router: ShellRouter): BootstrapStep {
+        router.reprobe()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            BootstrapStep.WirelessPairing()
+        } else {
+            BootstrapStep.PcCommand()
         }
-        outFile
     }
+
+    fun wirelessPairingHint(): String =
+        "Settings → Developer options → Wireless debugging → Pair device with pairing code. " +
+            "Enter the 6-digit code in Shizuku's pairing dialog, then tap Start."
 }

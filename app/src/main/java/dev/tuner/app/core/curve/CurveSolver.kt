@@ -1,7 +1,21 @@
 package dev.tuner.app.core.curve
 
+import dev.tuner.app.core.registry.KeyDescriptor
+import java.util.Locale
 import kotlin.math.pow
 import kotlin.math.roundToInt
+
+data class SolveCandidate(
+    val keyId: String,
+    val value: String,
+    val before: String?,
+)
+
+data class SolveResult(
+    val candidates: List<SolveCandidate>,
+    val fidelity: Int,
+    val note: String = "",
+)
 
 data class CandidateKeySpace(
     val pointerSpeedMin: Int = -7,
@@ -41,7 +55,7 @@ data class CurveSolverResult(
     val predictedCurve: FloatArray,
     val targetCurve: FloatArray,
     val deltas: List<KeyDelta>,
-    val needsHook: Boolean,
+    val approximateMatch: Boolean,
     val recommendation: String?,
 )
 
@@ -53,8 +67,8 @@ object CurveSolver {
     const val KEY_POINTER_SPEED = "settings.system.pointer_speed"
     const val KEY_TOUCH_SLOP = "settings.secure.touch_slop"
     const val KEY_DENSITY = "cmd.wm.density"
-    const val HOOK_FIDELITY_THRESHOLD = 70
-    const val HOOK_RECOMMENDATION = "needs LSPosed hook for exact match"
+    const val LOW_FIDELITY_THRESHOLD = 70
+    const val APPROX_RECOMMENDATION = "Approximate match — non-root settings shape response smoothly."
 
     fun solve(
         target: CurveModel,
@@ -136,7 +150,7 @@ object CurveSolver {
         val predicted = FloatArray(n) { i -> predictResponse(xs[i], bestCombo, baseline) }
         // Scale MSE into a human-meaningful 0..100 fidelity score (MSE ~0.05 => ~40, MSE ~0.0 => 100)
         val fidelity = (100f - (bestMse * 1100f)).roundToInt().coerceIn(0, 100)
-        val needsHook = fidelity < HOOK_FIDELITY_THRESHOLD
+        val approximateMatch = fidelity < LOW_FIDELITY_THRESHOLD
 
         val deltas = listOf(
             KeyDelta(
@@ -169,8 +183,8 @@ object CurveSolver {
             predictedCurve = predicted,
             targetCurve = targetVals,
             deltas = deltas,
-            needsHook = needsHook,
-            recommendation = if (needsHook) HOOK_RECOMMENDATION else null,
+            approximateMatch = approximateMatch,
+            recommendation = if (approximateMatch) APPROX_RECOMMENDATION else null,
         )
     }
 
@@ -205,6 +219,64 @@ object CurveSolver {
         }
         return sumSq / xs.size
     }
+
+    fun solve(
+        target: CurveModel,
+        pointerSpeed: KeyDescriptor?,
+        touchSlop: KeyDescriptor?,
+    ): SolveResult {
+        val candidates = ArrayList<SolveCandidate>()
+        var bestErr = Float.MAX_VALUE
+        var bestPointer = 0f
+        var bestSlop = 8f
+        val pRange = -7..7
+        val sRange = (1..32).filter { it % 2 == 0 }
+        for (p in pRange) {
+            for (s in sRange) {
+                val err = evaluateSimpleError(target, p.toFloat(), s.toFloat())
+                if (err < bestErr) {
+                    bestErr = err
+                    bestPointer = p.toFloat()
+                    bestSlop = s.toFloat()
+                }
+            }
+        }
+        pointerSpeed?.let {
+            candidates.add(SolveCandidate(it.id, formatNumber(bestPointer), it.currentValue))
+        }
+        touchSlop?.let {
+            candidates.add(SolveCandidate(it.id, formatNumber(bestSlop), it.currentValue))
+        }
+        val fidelity = (100f * (1f - bestErr.coerceIn(0f, 1f))).toInt().coerceIn(0, 100)
+        val note = if (fidelity < LOW_FIDELITY_THRESHOLD) {
+            APPROX_RECOMMENDATION
+        } else {
+            ""
+        }
+        return SolveResult(candidates, fidelity, note)
+    }
+
+    private fun evaluateSimpleError(target: CurveModel, pointer: Float, slop: Float): Float {
+        val samples = 10
+        var err = 0f
+        for (i in 0 until samples) {
+            val x = i / (samples - 1f)
+            val targetY = target.evaluate(x)
+            val predictedY = predictFramework(x, pointer, slop)
+            err += (targetY - predictedY) * (targetY - predictedY)
+        }
+        return err / samples
+    }
+
+    private fun predictFramework(x: Float, pointer: Float, slop: Float): Float {
+        val dead = (slop / 32f).coerceIn(0f, 0.6f)
+        val eff = ((x - dead) / (1f - dead)).coerceIn(0f, 1f)
+        val gain = 1f + (pointer / 7f) * 0.5f
+        return (eff * gain).coerceIn(0f, 1f)
+    }
+
+    private fun formatNumber(v: Float): String =
+        if (v == v.toInt().toFloat()) v.toInt().toString() else "%.2f".format(Locale.US, v)
 
     private fun signedDelta(delta: Int): String = when {
         delta > 0 -> "+$delta"
