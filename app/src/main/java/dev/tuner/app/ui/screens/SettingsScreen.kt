@@ -68,7 +68,7 @@ fun SettingsScreen(
             .fillMaxSize()
             .background(Color.Transparent)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp)
             .testTag("screen_settings"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -133,6 +133,15 @@ fun SettingsScreen(
                     onToggle = appSettings::setHapticsEnabled,
                     testTag = "settings_haptics_toggle",
                 )
+                HairlineDivider(color = TunerColors.line.copy(alpha = 0.6f))
+
+                SettingToggleRow(
+                    title = "AUTO-HIDE OVERLAY ON SCREEN OFF",
+                    subtitle = "Hides rail/graph overlay when screen sleeps; saved rail position stays intact.",
+                    checked = prefs.autoHideOverlayOnScreenOff,
+                    onToggle = appSettings::setAutoHideOverlayOnScreenOff,
+                    testTag = "settings_auto_hide_overlay_toggle",
+                )
             }
         }
 
@@ -163,8 +172,13 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         MonoText(text = "ACCESSIBILITY SERVICE", style = TunerType.label11, color = TunerColors.textPrimary)
+                        val a11yHint = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                            "PRIMARY: OFF — Android 13+ may need App Info → ⋮ → Allow restricted settings"
+                        } else {
+                            "PRIMARY: OFF — open settings to enable"
+                        }
                         MonoText(
-                            text = if (a11yConnected) "CONNECTED (TYPE_WINDOW_STATE_CHANGED)" else "PRIMARY: OFF — open settings to enable",
+                            text = if (a11yConnected) "CONNECTED (TYPE_WINDOW_STATE_CHANGED)" else a11yHint,
                             style = TunerType.monoSmall,
                             color = TunerColors.textMuted,
                         )
@@ -254,7 +268,7 @@ fun SettingsScreen(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeader(title = "TIER LEGEND & COMPLIANCE")
                 TierLegendRow(KeyTier.REAL, "Verified Android settings/system keys readable & writable via Shizuku.")
-                TierLegendRow(KeyTier.EXPERIMENTAL, "device_config flags and read-only system properties (getprop).")
+                TierLegendRow(KeyTier.EXPERIMENTAL, "device_config flags (Android 10+ / API 29+) and read-only getprop keys.")
                 TierLegendRow(KeyTier.SCRIPTED, "Macro/curve playback via `input motionevent` injection.")
                 HairlineDivider(color = TunerColors.line.copy(alpha = 0.6f))
                 MonoText(

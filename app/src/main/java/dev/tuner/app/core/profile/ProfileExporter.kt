@@ -114,6 +114,55 @@ class ProfileExporter(
         FullExportResult(filePath = outFile.absolutePath, jsonText = encoded)
     }
 
+    suspend fun exportPresetToFile(profile: GameProfile): FullExportResult = withContext(Dispatchers.IO) {
+        val safeName = profile.name
+            .lowercase()
+            .replace(Regex("[^a-z0-9]+"), "_")
+            .trim('_')
+            .ifBlank { "custom" }
+        val encoded = json.encodeToString(GameProfile.serializer(), profile)
+        val dir = File(context.filesDir, "exports").apply { mkdirs() }
+        val fileName = "tuner_preset_${safeName}.json"
+        val outFile = File(dir, fileName)
+        outFile.writeText(encoded)
+        auditLog.append(
+            keyId = "profile.export_preset",
+            oldValue = null,
+            newValue = fileName,
+            result = "OK",
+            detail = "preset=${profile.name}",
+            category = "PROFILE",
+        )
+        FullExportResult(filePath = outFile.absolutePath, jsonText = encoded)
+    }
+
+    fun buildPresetShareIntent(presetName: String, jsonText: String): Intent {
+        return Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_SUBJECT, "TUNER Preset: $presetName")
+            putExtra(Intent.EXTRA_TEXT, jsonText)
+        }
+    }
+
+    fun parseAndValidatePreset(rawJson: String): Result<GameProfile> = runCatching {
+        val trimmed = rawJson.trim()
+        require(trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            "Expected a JSON object or array for preset import."
+        }
+        val parsed = if (trimmed.startsWith("[")) {
+            val list = json.decodeFromString(
+                kotlinx.serialization.builtins.ListSerializer(GameProfile.serializer()),
+                trimmed,
+            )
+            require(list.isNotEmpty()) { "Preset JSON array is empty." }
+            list.first()
+        } else {
+            json.decodeFromString(GameProfile.serializer(), trimmed)
+        }
+        require(parsed.name.isNotBlank()) { "Preset is missing a name." }
+        parsed.copy(isBuiltIn = false, updatedAtMs = System.currentTimeMillis())
+    }
+
     fun buildShareIntent(jsonText: String): Intent {
         return Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"

@@ -15,6 +15,9 @@ data class AppSettings(
     val hapticsEnabled: Boolean = true,
     val circleWizardDone: Boolean = false,
     val lowRamMode: Boolean = false,
+    val autoHideOverlayOnScreenOff: Boolean = true,
+    val simpleMode: Boolean = true,
+    val iosSensiScale: Int = 65,
 )
 
 /**
@@ -41,6 +44,9 @@ class AppSettingsRepository(
     fun setHapticsEnabled(enabled: Boolean) = update { it.copy(hapticsEnabled = enabled) }
     fun setCircleWizardDone(done: Boolean) = update { it.copy(circleWizardDone = done) }
     fun setLowRamMode(enabled: Boolean) = update { it.copy(lowRamMode = enabled) }
+    fun setAutoHideOverlayOnScreenOff(enabled: Boolean) = update { it.copy(autoHideOverlayOnScreenOff = enabled) }
+    fun setSimpleMode(enabled: Boolean) = update { it.copy(simpleMode = enabled) }
+    fun setIosSensiScale(scale: Int) = update { it.copy(iosSensiScale = scale.coerceIn(0, 100)) }
 
     private fun load(): AppSettings {
         val f = file ?: return AppSettings()

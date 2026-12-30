@@ -41,6 +41,7 @@ import dev.tuner.app.ui.components.AutoProfileFreeFireCard
 import dev.tuner.app.ui.components.BenchmarkCard
 import dev.tuner.app.ui.components.BoostRawValuesCard
 import dev.tuner.app.ui.components.GameModeLauncherCard
+import dev.tuner.app.ui.components.HowItWorksCard
 import dev.tuner.app.ui.components.MonoText
 import dev.tuner.app.ui.components.SectionHeader
 import dev.tuner.app.ui.components.ThermalBanner
@@ -82,6 +83,17 @@ fun BoostScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         ThermalBanner(snapshot = thermalState)
+
+        HowItWorksCard(
+            title = "HOW BOOST WORKS",
+            badge = "SAFE",
+            bullets = listOf(
+                "FPS Boost turns off battery saver, clears heavy background apps, and keeps Free Fire active.",
+                "Thermal Guard watches temperature and automatically cools down heavy boosts if the phone gets hot.",
+                "Restore All returns every boost setting back to stock.",
+            ),
+            testTag = "boost_how_it_works",
+        )
 
         // Top big glass Game Mode Launcher
         GameModeLauncherCard(

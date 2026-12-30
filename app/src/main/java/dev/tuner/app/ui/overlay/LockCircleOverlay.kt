@@ -1,8 +1,10 @@
 package dev.tuner.app.ui.overlay
 
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
@@ -21,6 +23,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import com.example.R
 import dev.tuner.app.core.compat.ForegroundServiceCompat
 import dev.tuner.app.core.compat.NotificationCompat
@@ -51,6 +54,8 @@ class LockCircleOverlay : Service() {
     companion object {
         const val ACTION_STOP = "dev.tuner.app.action.STOP_CIRCLE_OVERLAY"
         const val ACTION_SET_EDIT_MODE = "dev.tuner.app.action.SET_CIRCLE_EDIT_MODE"
+        const val ACTION_TOGGLE_EDIT = "dev.tuner.app.action.TOGGLE_CIRCLE_EDIT"
+        const val ACTION_TOGGLE_VISIBILITY = "dev.tuner.app.action.TOGGLE_CIRCLE_VISIBILITY"
         const val EXTRA_EDIT_MODE = "extra_edit_mode"
         const val IDLE_TIMEOUT_MS = 120_000L
         const val NOTIF_ID = 4302
@@ -69,10 +74,23 @@ class LockCircleOverlay : Service() {
     private var circleView: CircleCanvasView? = null
     private var circleParams: WindowManager.LayoutParams? = null
     private var toolbarView: LinearLayout? = null
+    private var editHandleView: TextView? = null
     private var labelChip: TextView? = null
     private var editMode: Boolean = false
+    private var overlayVisible: Boolean = true
+    private var screenOffReceiverRegistered = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private val idleShutdown = Runnable { stopSelf() }
+
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF &&
+                AppGraph.appSettings.settings.value.autoHideOverlayOnScreenOff
+            ) {
+                setOverlayVisible(false)
+            }
+        }
+    }
 
     private var screenW = 1080
     private var screenH = 2400
@@ -85,13 +103,17 @@ class LockCircleOverlay : Service() {
         super.onCreate()
         _runningFlow.value = true
         NotificationCompat.ensureChannels(this)
-        val notif = androidx.core.app.NotificationCompat.Builder(this, NotificationCompat.CHANNEL_STATUS)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("TUNER Lock Circle Overlay")
-            .setContentText("Drag to position · Handle/Pinch to resize · 120s idle timeout")
-            .setOngoing(true)
-            .build()
-        ForegroundServiceCompat.startForegroundCompat(this, NOTIF_ID, notif)
+        ForegroundServiceCompat.startForegroundCompat(this, NOTIF_ID, buildNotification())
+
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                screenOffReceiver,
+                IntentFilter(Intent.ACTION_SCREEN_OFF),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            screenOffReceiverRegistered = true
+        }
 
         refreshDisplayMetrics()
         circle = (editingCircle ?: AppGraph.lockRepository.circles.value.firstOrNull() ?: LockCircle()).let {
@@ -99,6 +121,36 @@ class LockCircleOverlay : Service() {
         }
         setupWindows()
         resetIdleTimer()
+    }
+
+    private fun buildNotification() = androidx.core.app.NotificationCompat.Builder(this, NotificationCompat.CHANNEL_STATUS)
+        .setSmallIcon(R.mipmap.ic_launcher)
+        .setContentTitle("TUNER Rail Overlay")
+        .setContentText(if (overlayVisible) "Pass-through active · Tap EDIT handle to adjust" else "Overlay hidden · Rail saved")
+        .setOngoing(true)
+        .addAction(
+            0,
+            if (overlayVisible) "Hide Overlay" else "Show Overlay",
+            OverlayPassThrough.servicePendingIntent(
+                this,
+                43021,
+                Intent(this, LockCircleOverlay::class.java).setAction(ACTION_TOGGLE_VISIBILITY),
+            ),
+        )
+        .addAction(
+            0,
+            if (editMode) "Done Editing" else "Edit Overlay",
+            OverlayPassThrough.servicePendingIntent(
+                this,
+                43022,
+                Intent(this, LockCircleOverlay::class.java).setAction(ACTION_TOGGLE_EDIT),
+            ),
+        )
+        .build()
+
+    private fun refreshNotification() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager ?: return
+        runCatching { nm.notify(NOTIF_ID, buildNotification()) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -110,6 +162,12 @@ class LockCircleOverlay : Service() {
             ACTION_SET_EDIT_MODE -> {
                 setEditMode(intent.getBooleanExtra(EXTRA_EDIT_MODE, true))
             }
+            ACTION_TOGGLE_EDIT -> {
+                setEditMode(!editMode)
+            }
+            ACTION_TOGGLE_VISIBILITY -> {
+                setOverlayVisible(!overlayVisible)
+            }
             else -> {
                 if (intent?.hasExtra(EXTRA_EDIT_MODE) == true) {
                     setEditMode(intent.getBooleanExtra(EXTRA_EDIT_MODE, false))
@@ -120,17 +178,33 @@ class LockCircleOverlay : Service() {
         return START_NOT_STICKY
     }
 
+    private fun setOverlayVisible(visible: Boolean) {
+        overlayVisible = visible
+        circleView?.visibility = if (visible) View.VISIBLE else View.GONE
+        if (!visible && editMode) {
+            setEditMode(false)
+        } else {
+            toolbarView?.visibility = if (visible && editMode) View.VISIBLE else View.GONE
+            refreshNotification()
+        }
+    }
+
     private fun setEditMode(enabled: Boolean) {
         editMode = enabled
         _editModeFlow.value = enabled
         val wm = windowManager ?: return
         val cv = circleView ?: return
         val lp = circleParams ?: return
-        val baseFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-        lp.flags = if (enabled) baseFlags else (baseFlags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        if (enabled && !overlayVisible) {
+            overlayVisible = true
+            cv.visibility = View.VISIBLE
+        }
+        lp.flags = OverlayPassThrough.flagsForEditMode(enabled)
         runCatching { wm.updateViewLayout(cv, lp) }
         toolbarView?.visibility = if (enabled) View.VISIBLE else View.GONE
+        OverlayPassThrough.updateEditHandleAppearance(this, editHandleView, enabled)
         updateLabel()
+        refreshNotification()
         cv.invalidate()
     }
 
@@ -144,8 +218,13 @@ class LockCircleOverlay : Service() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(idleShutdown)
+        if (screenOffReceiverRegistered) {
+            runCatching { unregisterReceiver(screenOffReceiver) }
+            screenOffReceiverRegistered = false
+        }
         removeWindows()
         _runningFlow.value = false
+        _editModeFlow.value = false
         super.onDestroy()
     }
 
@@ -203,6 +282,18 @@ class LockCircleOverlay : Service() {
         }
         runCatching { wm.addView(bar, barParams) }
         toolbarView = bar
+
+        val (handle, _) = OverlayPassThrough.createEditHandle(
+            context = this,
+            windowManager = wm,
+            initialEditMode = editMode,
+            initialYDp = 160,
+            onToggleEdit = {
+                resetIdleTimer()
+                setEditMode(!editMode)
+            },
+        )
+        editHandleView = handle
         updateLabel()
     }
 
@@ -289,8 +380,10 @@ class LockCircleOverlay : Service() {
         val wm = windowManager ?: return
         circleView?.let { runCatching { wm.removeView(it) } }
         toolbarView?.let { runCatching { wm.removeView(it) } }
+        editHandleView?.let { runCatching { wm.removeView(it) } }
         circleView = null
         toolbarView = null
+        editHandleView = null
     }
 
     private inner class CircleCanvasView(ctx: Context) : View(ctx) {
@@ -309,7 +402,7 @@ class LockCircleOverlay : Service() {
             strokeWidth = 2f
         }
         private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#F2A93B")
+            color = Color.parseColor("#FFB020")
             style = Paint.Style.FILL
         }
         private val ghostPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -354,7 +447,7 @@ class LockCircleOverlay : Service() {
 
             // Hairline circle + inner tolerance ring + center crosshair
             strokePaint.color = if (AppGraph.headLevelExecutor.lockedActive.value) {
-                Color.parseColor("#F2A93B")
+                Color.parseColor("#FFB020")
             } else {
                 Color.parseColor("#00FF9C")
             }

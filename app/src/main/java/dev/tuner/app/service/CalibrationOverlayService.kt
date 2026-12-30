@@ -11,7 +11,9 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
+import android.widget.TextView
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.app.NotificationCompat as AndroidXNotificationCompat
 import androidx.core.content.ContextCompat
@@ -30,6 +32,7 @@ import dev.tuner.app.core.compat.TunerNotifications
 import dev.tuner.app.core.telemetry.ImpactSource
 import dev.tuner.app.di.AppGraph
 import dev.tuner.app.ui.overlay.CalibrationOverlayContent
+import dev.tuner.app.ui.overlay.OverlayPassThrough
 import dev.tuner.app.ui.theme.TunerTheme
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -44,6 +47,8 @@ class CalibrationOverlayService : Service(), LifecycleOwner, SavedStateRegistryO
         const val ACTION_SHOW = "dev.tuner.app.CALIBRATION_SHOW"
         const val ACTION_DISMISS = "dev.tuner.app.CALIBRATION_DISMISS"
         const val ACTION_SET_EDIT_MODE = "dev.tuner.app.CALIBRATION_SET_EDIT_MODE"
+        const val ACTION_TOGGLE_EDIT = "dev.tuner.app.CALIBRATION_TOGGLE_EDIT"
+        const val ACTION_TOGGLE_VISIBILITY = "dev.tuner.app.CALIBRATION_TOGGLE_VISIBILITY"
         const val EXTRA_EDIT_MODE = "extra_edit_mode"
         private const val NOTIFICATION_ID = 2002
         private const val IDLE_TIMEOUT_MS = 120_000L
@@ -58,14 +63,18 @@ class CalibrationOverlayService : Service(), LifecycleOwner, SavedStateRegistryO
 
     private var windowManager: WindowManager? = null
     private var overlayView: ComposeView? = null
+    private var editHandleView: TextView? = null
     private var windowLayoutParams: WindowManager.LayoutParams? = null
     private var editMode: Boolean = false
+    private var overlayVisible: Boolean = true
     private var screenOffReceiverRegistered = false
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
-                stopSelf()
+            if (intent?.action == Intent.ACTION_SCREEN_OFF &&
+                AppGraph.appSettings.settings.value.autoHideOverlayOnScreenOff
+            ) {
+                setOverlayVisible(false)
             }
         }
     }
@@ -108,6 +117,16 @@ class CalibrationOverlayService : Service(), LifecycleOwner, SavedStateRegistryO
             resetIdleTimer()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_TOGGLE_EDIT) {
+            setEditMode(!editMode)
+            resetIdleTimer()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_TOGGLE_VISIBILITY) {
+            setOverlayVisible(!overlayVisible)
+            resetIdleTimer()
+            return START_NOT_STICKY
+        }
 
         ForegroundServiceCompat.startForegroundCompat(
             service = this,
@@ -132,14 +151,29 @@ class CalibrationOverlayService : Service(), LifecycleOwner, SavedStateRegistryO
         return START_NOT_STICKY
     }
 
+    private fun setOverlayVisible(visible: Boolean) {
+        overlayVisible = visible
+        overlayView?.visibility = if (visible) View.VISIBLE else View.GONE
+        if (!visible && editMode) {
+            setEditMode(false)
+        } else {
+            refreshNotification()
+        }
+    }
+
     private fun setEditMode(enabled: Boolean) {
         editMode = enabled
+        if (enabled && !overlayVisible) {
+            overlayVisible = true
+            overlayView?.visibility = View.VISIBLE
+        }
         val wm = windowManager ?: return
         val v = overlayView ?: return
         val lp = windowLayoutParams ?: return
-        val base = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-        lp.flags = if (enabled) base else (base or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        lp.flags = OverlayPassThrough.flagsForEditMode(enabled)
         runCatching { wm.updateViewLayout(v, lp) }
+        OverlayPassThrough.updateEditHandleAppearance(this, editHandleView, enabled)
+        refreshNotification()
     }
 
     private fun showOverlay() {
@@ -195,6 +229,17 @@ class CalibrationOverlayService : Service(), LifecycleOwner, SavedStateRegistryO
         runCatching {
             wm.addView(view, lp)
             overlayView = view
+            val (handle, _) = OverlayPassThrough.createEditHandle(
+                context = this,
+                windowManager = wm,
+                initialEditMode = editMode,
+                initialYDp = 280,
+                onToggleEdit = {
+                    resetIdleTimer()
+                    setEditMode(!editMode)
+                },
+            )
+            editHandleView = handle
         }.onFailure {
             activeInstance.set(false)
             stopSelf()
@@ -206,14 +251,37 @@ class CalibrationOverlayService : Service(), LifecycleOwner, SavedStateRegistryO
         handler.postDelayed(idleDismissRunnable, IDLE_TIMEOUT_MS)
     }
 
+    private fun refreshNotification() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager ?: return
+        runCatching { nm.notify(NOTIFICATION_ID, buildNotification()) }
+    }
+
     private fun buildNotification(): Notification =
         AndroidXNotificationCompat.Builder(this, TunerNotifications.CH_SERVICE)
             .setSmallIcon(R.drawable.ic_tuner_mark)
             .setContentTitle("TUNER Calibration")
-            .setContentText("Drag crosshair to place fixed lock. Auto-closes after 120s idle.")
+            .setContentText(if (overlayVisible) "Pass-through · Tap EDIT handle to adjust" else "Overlay hidden")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(AndroidXNotificationCompat.PRIORITY_LOW)
+            .addAction(
+                0,
+                if (overlayVisible) "Hide Overlay" else "Show Overlay",
+                OverlayPassThrough.servicePendingIntent(
+                    this,
+                    20021,
+                    Intent(this, CalibrationOverlayService::class.java).setAction(ACTION_TOGGLE_VISIBILITY),
+                ),
+            )
+            .addAction(
+                0,
+                if (editMode) "Done Editing" else "Edit Overlay",
+                OverlayPassThrough.servicePendingIntent(
+                    this,
+                    20022,
+                    Intent(this, CalibrationOverlayService::class.java).setAction(ACTION_TOGGLE_EDIT),
+                ),
+            )
             .build()
 
     override fun onDestroy() {
@@ -221,6 +289,10 @@ class CalibrationOverlayService : Service(), LifecycleOwner, SavedStateRegistryO
         if (screenOffReceiverRegistered) {
             runCatching { unregisterReceiver(screenOffReceiver) }
             screenOffReceiverRegistered = false
+        }
+        editHandleView?.let { h ->
+            runCatching { windowManager?.removeView(h) }
+            editHandleView = null
         }
         overlayView?.let { v ->
             runCatching { windowManager?.removeView(v) }

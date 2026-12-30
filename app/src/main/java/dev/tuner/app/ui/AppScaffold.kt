@@ -177,7 +177,7 @@ fun AppScaffold(modifier: Modifier = Modifier) {
                 .tunerDotGridBackground(),
         ),
     ) {
-        // 1. Compact terminal header: TUNER://v3 [ADB ●] [SHIZUKU] [FF: freefireth] [dirty: 0]
+        // 1. Compact terminal header: TUNER://v5.1 | ADB ●/○ | tier | FF:freefireth | dirty
         TerminalHeader(
             status = systemStatus,
             isOnline = isOnline,
@@ -294,6 +294,7 @@ fun AppScaffold(modifier: Modifier = Modifier) {
                                         )
                                     }
                                 },
+                                curveRepository = AppGraph.curveRepository,
                             ) as T
                         }
                     },
@@ -499,22 +500,22 @@ private fun TerminalHeader(
             .fillMaxWidth()
             .height(44.dp)
             .then(bgModifier)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         MonoText(
-            text = "TUNER://v3",
+            text = "TUNER://v6",
             style = TunerType.label11.copy(
-                fontSize = 11.sp,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.04.sp,
+                letterSpacing = 0.03.sp,
             ),
             color = TunerColors.accent,
             maxLines = 1,
         )
 
-        // [ADB ●] compact dot + label button (min 44dp row touch height)
+        // [ADB ●/○] compact dot + label button
         Box(
             modifier = Modifier
                 .height(44.dp)
@@ -535,19 +536,39 @@ private fun TerminalHeader(
             )
         }
 
-        // [FF: freefireth] compact pill
+        // [tier] compact shell tier badge
+        val tierShort = when (activeTier) {
+            ShellTier.SHIZUKU -> "SHIZ"
+            ShellTier.EXPORT -> "EXP"
+        }
+        LiquidGlassPill(
+            active = isOnline,
+            tint = if (isOnline) TunerColors.accent else TunerColors.warn,
+            horizontalPadding = 5.dp,
+            verticalPadding = 3.dp,
+            modifier = Modifier.testTag("topbar_tier_badge"),
+        ) {
+            MonoText(
+                text = tierShort,
+                style = TunerType.monoSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                color = if (isOnline) TunerColors.accent else TunerColors.warn,
+                maxLines = 1,
+            )
+        }
+
+        // [FF:freefireth] compact pill
         LiquidGlassPill(
             active = isOnline,
             tint = if (isOnline) TunerColors.accent else TunerColors.line,
-            horizontalPadding = 7.dp,
+            horizontalPadding = 6.dp,
             verticalPadding = 3.dp,
             modifier = Modifier
                 .weight(1f, fill = false)
                 .testTag("topbar_ff_badge"),
         ) {
             MonoText(
-                text = cleanFf,
-                style = TunerType.monoSmall.copy(fontSize = 10.sp),
+                text = "FF:$cleanFf",
+                style = TunerType.monoSmall.copy(fontSize = 9.5.sp),
                 color = TunerColors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

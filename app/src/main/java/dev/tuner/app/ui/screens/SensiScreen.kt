@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,7 +43,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import dev.tuner.app.core.boost.BoostEngine
+import dev.tuner.app.core.curve.GestureClass
+import dev.tuner.app.core.curve.IosSensiScaleMapper
+import dev.tuner.app.core.curve.MotionEventType
 import dev.tuner.app.core.lock.INPUT_SHAPER_COMPLIANCE_TEXT
 import dev.tuner.app.core.registry.KeyDescriptor
 import dev.tuner.app.core.registry.KeyTier
@@ -54,8 +60,11 @@ import dev.tuner.app.core.shell.ShellTier
 import dev.tuner.app.core.touch.GyroAssistService
 import dev.tuner.app.di.AppGraph
 import dev.tuner.app.ui.components.HairlineDivider
+import dev.tuner.app.ui.components.HowItWorksCard
+import dev.tuner.app.ui.components.IosSensiScaleCard
 import dev.tuner.app.ui.components.MonoText
 import dev.tuner.app.ui.components.SectionHeader
+import dev.tuner.app.ui.components.SimpleAdvancedModeToggle
 import dev.tuner.app.ui.components.ThermalBanner
 import dev.tuner.app.ui.components.TierChip
 import dev.tuner.app.ui.glass.GlassTier
@@ -123,6 +132,7 @@ private val SENSI_SPECS = listOf(
     ),
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SensiScreen(
     registry: RegistryRepository,
@@ -137,9 +147,16 @@ fun SensiScreen(
     val keys by registry.keys.collectAsStateWithLifecycle()
     val stockSnapshot by registry.stockSnapshot.collectAsStateWithLifecycle()
     val boostState by boostEngine.state.collectAsStateWithLifecycle()
+    val appSettingsState by AppGraph.appSettings.settings.collectAsStateWithLifecycle()
+    val gameProfiles by AppGraph.gameProfileStore.profiles.collectAsStateWithLifecycle()
+    val activeProfileName by AppGraph.gameProfileStore.activeName.collectAsStateWithLifecycle()
     val touchEngineState by AppGraph.touchEngineRepository.state.collectAsStateWithLifecycle()
     val gyroState by GyroAssistService.runtimeState.collectAsStateWithLifecycle()
     val glassTier = LocalGlassTier.current
+    val simpleMode = appSettingsState.simpleMode
+    val iosScale = appSettingsState.iosSensiScale
+    var simpleActionStatus by remember { mutableStateOf<String?>(null) }
+    var simpleBusy by remember { mutableStateOf(false) }
 
     val keyMap = remember(keys) { keys.associateBy { it.id } }
 
@@ -168,10 +185,11 @@ fun SensiScreen(
     var batchStatus by remember { mutableStateOf<String?>(null) }
     var batchBusy by remember { mutableStateOf(false) }
 
-    var expandMore by remember { mutableStateOf(false) }
-    var expandTouchEngine by remember { mutableStateOf(false) }
-    var expandGyro by remember { mutableStateOf(false) }
-    var expandA11y by remember { mutableStateOf(false) }
+    var expandMore by rememberSaveable { mutableStateOf(false) }
+    var expandTouchEngine by rememberSaveable { mutableStateOf(false) }
+    var expandGyro by rememberSaveable { mutableStateOf(false) }
+    var expandA11y by rememberSaveable { mutableStateOf(false) }
+    val pinnedSensi = remember { mutableStateMapOf<String, Boolean>() }
 
     LaunchedEffect(isOnline) {
         if (isOnline) {
@@ -375,6 +393,225 @@ fun SensiScreen(
             val thermalState by AppGraph.thermalGuard.state.collectAsStateWithLifecycle()
             ThermalBanner(snapshot = thermalState)
 
+            // SIMPLE / ADVANCED mode toggle (persisted; switching never loses values)
+            SimpleAdvancedModeToggle(
+                simpleMode = simpleMode,
+                onSelectSimpleMode = { AppGraph.appSettings.setSimpleMode(it) },
+            )
+
+            HowItWorksCard(
+                title = "HOW SENSITIVITY WORKS",
+                badge = "FREE FIRE",
+                bullets = listOf(
+                    "Pointer Speed controls how fast your aim moves across the screen when you drag.",
+                    "Touch Slop sets how many pixels you move before Android treats it as a drag.",
+                    "iOS Sensi Scale keeps your Android DPI at default so text stays sharp while drag feels fast.",
+                ),
+                testTag = "sensi_how_it_works",
+            )
+
+            if (simpleMode) {
+                IosSensiScaleCard(
+                    scale = iosScale,
+                    onScaleChange = { newScale ->
+                        AppGraph.appSettings.setIosSensiScale(newScale)
+                        val m = IosSensiScaleMapper.map(newScale)
+                        drafts[pointerSpec.id] = m.pointerSpeed.toFloat()
+                        val cur = AppGraph.shaperParams.value
+                        val nextDrag = cur.dragTuneState.copy(
+                            xGain = m.xGain,
+                            yGain = m.yGain,
+                            smoothness = m.smoothness,
+                            deadzone = 0f..m.deadzoneEnd,
+                            limit = m.maxPull,
+                        )
+                        AppGraph.updateShaperParams(
+                            cur.copy(
+                                dragXGain = m.xGain,
+                                dragYGain = m.yGain,
+                                dragSampleCount = m.samples,
+                                dragTuneState = nextDrag,
+                                smoothness = m.smoothness,
+                            ),
+                        )
+                    },
+                )
+
+                // Play Style presets (all 8 built-ins + user presets)
+                LiquidGlassCard(
+                    cornerRadius = 16.dp,
+                    contentPadding = 12.dp,
+                    modifier = Modifier.fillMaxWidth().testTag("sensi_simple_presets_card"),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionHeader(
+                            title = "PLAY STYLE PRESETS",
+                            trailing = {
+                                MonoText(
+                                    text = "${gameProfiles.size} SAVED",
+                                    style = TunerType.monoSmall,
+                                    color = TunerColors.textMuted,
+                                )
+                            },
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            gameProfiles.forEach { profile ->
+                                val active = profile.name == activeProfileName
+                                val shape = RoundedCornerShape(12.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .background(
+                                            if (active) TunerColors.accent.copy(alpha = 0.16f) else TunerColors.bg.copy(alpha = 0.65f),
+                                            shape,
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (active) TunerColors.accent else TunerColors.line,
+                                            shape,
+                                        )
+                                        .clickable(enabled = !simpleBusy, role = Role.Button) {
+                                            scope.launch {
+                                                simpleBusy = true
+                                                try {
+                                                    val report = AppGraph.gameProfileStore.load(profile.name)
+                                                    simpleActionStatus = report.summaryText()
+                                                } finally {
+                                                    simpleBusy = false
+                                                }
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    MonoText(
+                                        text = if (profile.isBuiltIn) profile.name else "★ ${profile.name}",
+                                        style = TunerType.monoSmall.copy(
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                        ),
+                                        color = if (active) TunerColors.accent else TunerColors.textPrimary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+
+                        // Simple Mode action buttons: APPLY / TEST / RESTORE
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            LiquidGlassButton(
+                                label = if (simpleBusy) "..." else "APPLY",
+                                filledAccent = isOnline && !simpleBusy,
+                                enabled = !simpleBusy,
+                                minHeight = 48.dp,
+                                onClick = {
+                                    val m = IosSensiScaleMapper.map(iosScale)
+                                    drafts[pointerSpec.id] = m.pointerSpeed.toFloat()
+                                    if (!isOnline) {
+                                        simpleActionStatus = "BACKEND OFFLINE — saved locally (${m.formatRawEquivalent()})"
+                                        return@LiquidGlassButton
+                                    }
+                                    scope.launch {
+                                        simpleBusy = true
+                                        try {
+                                            val before = shellRouter.exec("settings get system pointer_speed", 3_000L).stdout.trim().ifBlank { "unset" }
+                                            val wr = registry.write(descriptorFor(pointerSpec), m.pointerSpeed.toString())
+                                            val ptrMsg = when (wr) {
+                                                is WriteResult.Success -> "OK ($before→${wr.readBackValue ?: wr.writtenValue})"
+                                                is WriteResult.Failed -> "FAILED: ${wr.reason}"
+                                                is WriteResult.Blocked -> "FAILED: ${wr.reason}"
+                                                is WriteResult.ExportLogged -> "BACKEND OFFLINE"
+                                            }
+                                            simpleActionStatus = "APPLY pointer: $ptrMsg · X ${"%.2f".format(m.xGain)} · Y ${"%.2f".format(m.yGain)} · DPI default"
+                                        } finally {
+                                            simpleBusy = false
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f).testTag("sensi_simple_apply"),
+                            )
+                            LiquidGlassButton(
+                                label = if (simpleBusy) "..." else "TEST",
+                                enabled = !simpleBusy,
+                                minHeight = 48.dp,
+                                onClick = {
+                                    if (!isOnline) {
+                                        simpleActionStatus = "TEST: BACKEND OFFLINE — start Shizuku"
+                                        return@LiquidGlassButton
+                                    }
+                                    scope.launch {
+                                        simpleBusy = true
+                                        try {
+                                            val st = AppGraph.shaperParams.value.dragTuneState
+                                            val cmds = AppGraph.curvePlayer.buildScript(st, 360f to 1100f, 460f to 740f)
+                                            var sent = 0
+                                            var upSent = false
+                                            var allOk = true
+                                            cmds.forEach { cmd ->
+                                                val r = shellRouter.exec(cmd.toShellCommand(), 2_000L)
+                                                if (r.isSuccess) {
+                                                    sent++
+                                                    if (cmd.type == MotionEventType.UP) upSent = true
+                                                } else {
+                                                    allOk = false
+                                                }
+                                            }
+                                            if (!upSent && cmds.isNotEmpty()) {
+                                                val last = cmds.last()
+                                                runCatching { shellRouter.exec("input motionevent UP ${last.x.roundToInt()} ${last.y.roundToInt()}", 2_000L) }
+                                            }
+                                            simpleActionStatus = "TEST: $sent/${cmds.size} events · Shell: ${if (allOk && sent == cmds.size) "OK" else "FAILED"}"
+                                        } finally {
+                                            simpleBusy = false
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f).testTag("sensi_simple_test"),
+                            )
+                            LiquidGlassButton(
+                                label = "RESTORE",
+                                enabled = !simpleBusy,
+                                minHeight = 48.dp,
+                                onClick = {
+                                    if (!isOnline) {
+                                        simpleActionStatus = "RESTORE: BACKEND OFFLINE"
+                                        return@LiquidGlassButton
+                                    }
+                                    scope.launch {
+                                        simpleBusy = true
+                                        try {
+                                            AppGraph.boostEngine.restoreAll()
+                                            simpleActionStatus = "OK: Restored stock settings & boost defaults"
+                                        } finally {
+                                            simpleBusy = false
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f).testTag("sensi_simple_restore"),
+                            )
+                        }
+
+                        simpleActionStatus?.let { msg ->
+                            MonoText(
+                                text = msg,
+                                style = TunerType.monoSmall,
+                                color = when {
+                                    msg.contains("FAILED") -> TunerColors.danger
+                                    msg.contains("OFFLINE") -> TunerColors.warn
+                                    else -> TunerColors.accent
+                                },
+                                modifier = Modifier.testTag("sensi_simple_status"),
+                            )
+                        }
+                    }
+                }
+            } else {
             // Quick pinned keys
             QuickPinnedKeysSection(
                 repo = AppGraph.touchEngineRepository,
@@ -394,8 +631,15 @@ fun SensiScreen(
                     isBusy = busyKeys[pointerSpec.id] == true,
                     statusText = results[pointerSpec.id],
                     hapticsEnabled = hapticsEnabled,
+                    pinned = pinnedSensi[pointerSpec.id] == true,
+                    onTogglePin = { pinnedSensi[pointerSpec.id] = !(pinnedSensi[pointerSpec.id] ?: false) },
                     onValueChange = { drafts[pointerSpec.id] = it },
                     onCommit = { applySingleSetting(pointerSpec, drafts[pointerSpec.id] ?: pointerSpec.defaultValue) },
+                    onReset = {
+                        val target = stockSnapshot[pointerSpec.id]?.toFloatOrNull() ?: pointerSpec.defaultValue
+                        drafts[pointerSpec.id] = target
+                        applySingleSetting(pointerSpec, target)
+                    },
                     modifier = Modifier.weight(1f),
                 )
                 SensiKnobGridCard(
@@ -406,8 +650,15 @@ fun SensiScreen(
                     isBusy = busyKeys[slopSpec.id] == true,
                     statusText = results[slopSpec.id],
                     hapticsEnabled = hapticsEnabled,
+                    pinned = pinnedSensi[slopSpec.id] == true,
+                    onTogglePin = { pinnedSensi[slopSpec.id] = !(pinnedSensi[slopSpec.id] ?: false) },
                     onValueChange = { drafts[slopSpec.id] = it },
                     onCommit = { applySingleSetting(slopSpec, drafts[slopSpec.id] ?: slopSpec.defaultValue) },
+                    onReset = {
+                        val target = stockSnapshot[slopSpec.id]?.toFloatOrNull() ?: slopSpec.defaultValue
+                        drafts[slopSpec.id] = target
+                        applySingleSetting(slopSpec, target)
+                    },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -765,6 +1016,7 @@ fun SensiScreen(
                     }
                 }
             }
+            } // end ADVANCED MODE
 
             // Verbatim compliance note
             LiquidGlassCard(modifier = Modifier.testTag("sensi_compliance_panel")) {
@@ -880,8 +1132,11 @@ private fun SensiKnobGridCard(
     isBusy: Boolean,
     statusText: String?,
     hapticsEnabled: Boolean,
+    pinned: Boolean,
+    onTogglePin: () -> Unit,
     onValueChange: (Float) -> Unit,
     onCommit: () -> Unit,
+    onReset: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val enabled = isOnline && !isBusy
@@ -910,6 +1165,21 @@ private fun SensiKnobGridCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button, onClick = onTogglePin)
+                        .padding(horizontal = 8.dp)
+                        .semantics { contentDescription = if (pinned) "Unpin ${spec.label}" else "Pin ${spec.label}" }
+                        .testTag("sensi_pin_${spec.key}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MonoText(
+                        text = if (pinned) "★" else "☆",
+                        style = TunerType.label11.copy(fontWeight = FontWeight.Bold),
+                        color = if (pinned) TunerColors.warn else TunerColors.textMuted,
+                    )
+                }
                 if (isBusy) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(14.dp),
@@ -930,7 +1200,7 @@ private fun SensiKnobGridCard(
                 enabled = enabled,
                 hapticsEnabled = hapticsEnabled,
                 accentColor = accentCol,
-                dialSize = 140.dp,
+                dialSize = 132.dp,
                 contentDescriptionText = "${spec.label}: ${value.roundToInt()}${spec.unit}",
                 onValueChange = onValueChange,
                 onValueChangeFinished = onCommit,
@@ -945,7 +1215,7 @@ private fun SensiKnobGridCard(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            val feedback = statusText ?: if (!isOnline) "OFFLINE" else "RANGE ${spec.min.roundToInt()}..${spec.max.roundToInt()}"
+            val feedback = statusText ?: if (!isOnline) "OFFLINE" else "STK ${stockValue?.roundToInt() ?: spec.defaultValue.roundToInt()}"
             MonoText(
                 text = feedback,
                 style = TunerType.monoSmall,
@@ -958,6 +1228,31 @@ private fun SensiKnobGridCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                LiquidGlassButton(
+                    label = "APPLY",
+                    accent = true,
+                    enabled = enabled,
+                    minHeight = 48.dp,
+                    onClick = onCommit,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("sensi_apply_${spec.key}"),
+                )
+                LiquidGlassButton(
+                    label = "RST",
+                    enabled = enabled,
+                    minHeight = 48.dp,
+                    onClick = onReset,
+                    modifier = Modifier
+                        .weight(0.8f)
+                        .testTag("sensi_reset_${spec.key}"),
+                )
+            }
         }
     }
 }

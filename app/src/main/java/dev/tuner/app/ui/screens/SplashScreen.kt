@@ -130,7 +130,7 @@ fun SplashScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MonoText(
-                text = "TUNER v3",
+                text = "TUNER v6",
                 style = TunerType.label11.copy(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.14.sp,

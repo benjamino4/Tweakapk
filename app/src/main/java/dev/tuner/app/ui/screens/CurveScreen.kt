@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,15 +48,21 @@ import androidx.compose.foundation.layout.PaddingValues
 import dev.tuner.app.core.curve.CurveModel
 import dev.tuner.app.core.curve.CurvePlayConfig
 import dev.tuner.app.core.curve.CurvePreset
+import dev.tuner.app.core.curve.IosNormalDpiPreset
 import dev.tuner.app.core.curve.phaseWord
 import dev.tuner.app.core.lock.INPUT_SHAPER_COMPLIANCE_TEXT
+import dev.tuner.app.di.AppGraph
 import dev.tuner.app.ui.components.CurveRawValuesCard
+import dev.tuner.app.ui.components.DragPhysicsCard
 import dev.tuner.app.ui.components.HairlineDivider
 import dev.tuner.app.ui.components.HeadLevelQuickCard
+import dev.tuner.app.ui.components.HowItWorksCard
+import dev.tuner.app.ui.components.IosSensiScaleCard
 import dev.tuner.app.ui.components.MathDetailCard
 import dev.tuner.app.ui.components.MonoText
 import dev.tuner.app.ui.components.Panel
 import dev.tuner.app.ui.components.SectionHeader
+import dev.tuner.app.ui.components.SimpleAdvancedModeToggle
 import dev.tuner.app.ui.components.TunerButton
 import dev.tuner.app.ui.components.controls.HairSlider
 import dev.tuner.app.ui.glass.GlassTier
@@ -110,6 +117,9 @@ fun CurveScreen(
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
     val playProgress by viewModel.playProgress.collectAsStateWithLifecycle()
     val playPath by viewModel.playPath.collectAsStateWithLifecycle()
+    val appSettings by AppGraph.appSettings.settings.collectAsStateWithLifecycle()
+    val simpleMode = appSettings.simpleMode
+    val iosScale = appSettings.iosSensiScale
     val lowRam = LocalLowRamMode.current
 
     val isDragActive = ui.activeChannel == "DRAG"
@@ -120,7 +130,7 @@ fun CurveScreen(
     val activeAccent = if (isDragActive) TunerColors.warn else TunerColors.accent
     val isOnline = ui.isBackendOnline
 
-    var toolsExpanded by remember { mutableStateOf(false) }
+    var toolsExpanded by rememberSaveable { mutableStateOf(false) }
     var showCustomDpiDialog by remember { mutableStateOf(false) }
     var customDpiText by remember { mutableStateOf("420") }
 
@@ -170,6 +180,31 @@ fun CurveScreen(
                         .padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
                 )
             }
+        }
+
+        // 0. SIMPLE / ADVANCED toggle + collapsible How It Works guide
+        SimpleAdvancedModeToggle(
+            simpleMode = simpleMode,
+            onSelectSimpleMode = { AppGraph.appSettings.setSimpleMode(it) },
+        )
+        HowItWorksCard(
+            title = "HOW DRAG CURVES WORK",
+            badge = "GUIDE",
+            bullets = listOf(
+                "Drag = start → curve → stop. We shape the speed and stop so it lands on the head instead of sliding past.",
+                "iOS presets keep Android DPI at default so UI stays sharp while drag feels fast.",
+                "Switch to ADVANCED MODE anytime for phases, deadzone, split X/Y, Drag Physics, and math formulas.",
+            ),
+            testTag = "curve_how_it_works",
+        )
+        if (simpleMode) {
+            IosSensiScaleCard(
+                scale = iosScale,
+                onScaleChange = { newScale ->
+                    AppGraph.appSettings.setIosSensiScale(newScale)
+                    viewModel.applyIosSensiScale(newScale)
+                },
+            )
         }
 
         // 1. Editing target toggle: [ SWIPE ] [ DRAG ]
@@ -245,6 +280,104 @@ fun CurveScreen(
                     onClick = { viewModel.selectQuickPreset(CurveQuickPreset.RECOIL_HEAVY) },
                     modifier = Modifier.weight(1f).testTag("curve_preset_recoil_heavy"),
                 )
+            }
+        }
+
+        // 2b. iOS Normal DPI preset system (never alters wm density)
+        LiquidGlassCard(
+            cornerRadius = 16.dp,
+            contentPadding = 12.dp,
+            borderColor = if (ui.activeIosPreset != null) TunerColors.accent.copy(alpha = 0.82f) else TunerColors.line,
+            glow = ui.activeIosPreset != null && !lowRam,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("curve_ios_normal_dpi_card"),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MonoText(
+                        text = "iOS NORMAL DPI",
+                        style = TunerType.label11.copy(fontWeight = FontWeight.Bold),
+                        color = TunerColors.textPrimary,
+                    )
+                    LiquidGlassPill(
+                        active = ui.activeIosPreset != null,
+                        tint = TunerColors.accent,
+                        horizontalPadding = 8.dp,
+                        verticalPadding = 3.dp,
+                    ) {
+                        MonoText(
+                            text = "DPI UNCHANGED",
+                            style = TunerType.monoSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                            color = if (ui.activeIosPreset != null) TunerColors.accent else TunerColors.textMuted,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                MonoText(
+                    text = IosNormalDpiPreset.EXPLANATION,
+                    style = TunerType.monoSmall.copy(fontSize = 10.sp),
+                    color = TunerColors.textMuted,
+                    modifier = Modifier.testTag("curve_ios_normal_dpi_explainer"),
+                )
+                IosNormalDpiPreset.entries.forEach { preset ->
+                    val active = ui.activeIosPreset == preset
+                    val shape = RoundedCornerShape(12.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .clip(shape)
+                            .background(
+                                if (active) TunerColors.accent.copy(alpha = 0.14f) else TunerColors.bg.copy(alpha = 0.62f),
+                                shape,
+                            )
+                            .border(
+                                1.dp,
+                                if (active) TunerColors.accent else TunerColors.line,
+                                shape,
+                            )
+                            .clickable(role = Role.Button) { viewModel.applyIosPreset(preset) }
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                            .testTag(preset.testTag),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                MonoText(
+                                    text = preset.displayName,
+                                    style = TunerType.label11.copy(fontWeight = FontWeight.Bold),
+                                    color = if (active) TunerColors.accent else TunerColors.textPrimary,
+                                )
+                                MonoText(
+                                    text = preset.summary,
+                                    style = TunerType.monoSmall.copy(fontSize = 9.5.sp),
+                                    color = TunerColors.textMuted,
+                                )
+                            }
+                            LiquidGlassPill(
+                                active = active,
+                                tint = TunerColors.accent,
+                                horizontalPadding = 8.dp,
+                                verticalPadding = 3.dp,
+                            ) {
+                                MonoText(
+                                    text = if (active) "ACTIVE" else "LOAD",
+                                    style = TunerType.monoSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                    color = if (active) TunerColors.accent else TunerColors.textPrimary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -403,6 +536,7 @@ fun CurveScreen(
                     color = TunerColors.textMuted,
                 )
 
+                if (!simpleMode) {
                 // 4. Phase sliders row under graph: START / MID / END (0.50..2.00)
                 HairlineDivider(color = TunerColors.line.copy(alpha = 0.55f))
                 MonoText(
@@ -420,21 +554,21 @@ fun CurveScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     PhaseSliderColumn(
-                        label = "START · ${phaseWord(activeState.phases.start).uppercase()}",
+                        label = "Start Strength · ${phaseWord(activeState.phases.start)}",
                         value = activeState.phases.start,
                         color = TunerColors.accent,
                         onValueChange = viewModel::updatePhaseStart,
                         modifier = Modifier.weight(1f).testTag("curve_phase_start"),
                     )
                     PhaseSliderColumn(
-                        label = "MID · ${phaseWord(activeState.phases.mid).uppercase()}",
+                        label = "Middle Strength · ${phaseWord(activeState.phases.mid)}",
                         value = activeState.phases.mid,
                         color = TunerColors.textPrimary,
                         onValueChange = viewModel::updatePhaseMid,
                         modifier = Modifier.weight(1f).testTag("curve_phase_mid"),
                     )
                     PhaseSliderColumn(
-                        label = "END · ${phaseWord(activeState.phases.end).uppercase()}",
+                        label = "End Softness · ${phaseWord(activeState.phases.end)}",
                         value = activeState.phases.end,
                         color = Color(0xFF4BA3FF),
                         onValueChange = viewModel::updatePhaseEnd,
@@ -450,7 +584,7 @@ fun CurveScreen(
                     value = activeState.xGain,
                     range = 0.05f..50.00f,
                     defaultValue = 1.00f,
-                    hint = "How far left/right the drag goes (0.05..50.00).",
+                    hint = "X Gain — how far left/right your drag moves. Higher = faster aim.",
                     onValueChange = viewModel::updateXGain,
                     modifier = Modifier.testTag("curve_x_gain_slider"),
                 )
@@ -669,6 +803,7 @@ fun CurveScreen(
                     lowRamMode = lowRam,
                     accentColor = activeAccent,
                 )
+                } // end ADVANCED MODE inner graph controls
 
                 // Registration status box (plain English)
                 val regLine = ui.registerStatusMessage
@@ -949,14 +1084,22 @@ fun CurveScreen(
             )
         }
 
-        // Math Detail + PC-regedit-style Raw Values + Head-Level Lock
-        MathDetailCard(state = activeState)
-        CurveRawValuesCard(
-            state = activeState,
-            onApplyRaw = { xg, yg, lim, dzPct, samp, delayMs ->
-                viewModel.applyRawValues(xg, yg, lim, dzPct, samp, delayMs)
-            },
-        )
+        // Drag Physics + Math Detail + PC-regedit-style Raw Values + Head-Level Rail (Advanced Mode)
+        if (!simpleMode) {
+            DragPhysicsCard(
+                channelLabel = ui.activeChannel,
+                physics = ui.activePhysics,
+                onPhysicsChange = viewModel::updateDragPhysics,
+                onReset = viewModel::resetDragPhysics,
+            )
+            MathDetailCard(state = activeState)
+            CurveRawValuesCard(
+                state = activeState,
+                onApplyRaw = { xg, yg, lim, dzPct, samp, delayMs ->
+                    viewModel.applyRawValues(xg, yg, lim, dzPct, samp, delayMs)
+                },
+            )
+        }
         HeadLevelQuickCard()
 
         Panel(

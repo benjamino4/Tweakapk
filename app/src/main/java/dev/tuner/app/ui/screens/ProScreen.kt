@@ -41,9 +41,9 @@ import dev.tuner.app.ui.theme.TunerType
 enum class ProSubTab(val label: String, val testTag: String) {
     EXPLORER("EXPLORER", "pro_tab_explorer"),
     SHELL("SHELL", "pro_tab_shell"),
-    PROFILES("PROFILES", "pro_tab_profiles"),
-    AUDIT("AUDIT", "pro_tab_audit"),
+    PROFILES("PRESETS", "pro_tab_profiles"),
     SETTINGS("SETTINGS", "pro_tab_settings"),
+    AUDIT("AUDIT", "pro_tab_audit"),
 }
 
 @Composable
@@ -66,7 +66,7 @@ fun ProScreen(
             .background(Color.Transparent)
             .testTag("screen_pro"),
     ) {
-        // Frosted glass sub-tab pill row: [EXPLORER] [SHELL] [PROFILES] [SETTINGS]
+        // Frosted glass sub-tab pill row: [EXPLORER] [SHELL] [PROFILES] [SETTINGS] [AUDIT]
         Row(
             modifier = Modifier
                 .fillMaxWidth()

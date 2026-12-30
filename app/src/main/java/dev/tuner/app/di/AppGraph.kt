@@ -338,6 +338,9 @@ object AppGraph {
             auditLog = auditLogRepository,
             shaperParamsProvider = { shaperParams.value },
             onShaperParamsUpdated = { updateShaperParams(it) },
+            railRepository = railRepository,
+            iosScaleProvider = { appSettings.settings.value.iosSensiScale },
+            onIosScaleLoaded = { scale -> appSettings.setIosSensiScale(scale) },
         )
     }
 
@@ -406,6 +409,14 @@ object AppGraph {
         dev.tuner.app.core.curve.DataStoreGraphTuneStore(
             context = context,
             json = json,
+        )
+    }
+
+    val curveRepository: dev.tuner.app.core.curve.CurveRepository by lazy {
+        dev.tuner.app.core.curve.CurveRepository(
+            json = json,
+            graphTuneStore = graphTuneStore,
+            storageDir = File(context.filesDir, "curves"),
         )
     }
 
@@ -527,6 +538,14 @@ object AppGraph {
                 )
             },
         )
+    }
+
+    val railRepository: dev.tuner.app.core.lock.RailRepository by lazy {
+        dev.tuner.app.core.lock.RailRepository(lockRepository = lockRepository)
+    }
+
+    val railExecutor: dev.tuner.app.core.lock.RailExecutor by lazy {
+        dev.tuner.app.core.lock.RailExecutor(headLevelExecutor = headLevelExecutor)
     }
 
     val registryRepository: RegistryRepository by lazy {

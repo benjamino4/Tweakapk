@@ -141,8 +141,8 @@ class Phase7Test {
             swipeYGain = 1.00f,
             dragXGain = 1.00f,
             dragYGain = 1.35f,
-            swipeLimit = 1.0f,
-            dragLimit = 1.0f,
+            swipeLimit = 1.5f,
+            dragLimit = 1.5f,
         )
         assertEquals(0.80f, shaper.yxRatioFor(dev.tuner.app.core.curve.GestureClass.SWIPE), 0.01f)
         assertEquals(1.35f, shaper.yxRatioFor(dev.tuner.app.core.curve.GestureClass.DRAG), 0.01f)

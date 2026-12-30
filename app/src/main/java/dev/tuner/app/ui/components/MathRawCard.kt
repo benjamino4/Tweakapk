@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,7 +44,7 @@ fun MathDetailCard(
     state: GraphTuneState,
     modifier: Modifier = Modifier,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     val samples = state.sampleCount()
     val stepDelay = state.stepDelayMs.coerceIn(1, 100)
     val totalMs = samples * stepDelay
@@ -86,7 +87,7 @@ fun MathDetailCard(
                     "End ${phaseWord(state.phases.end)} (${"%.2f".format(state.phases.end)})",
             )
             HairlineDivider(color = TunerColors.line.copy(alpha = 0.5f))
-            MathLine("Samples", "6 + ${"%.2f".format(state.smoothness)} * 42 = $samples")
+            MathLine("Samples", "6 + ${"%.2f".format(state.smoothness)} * 54 = $samples")
             MathLine("Step delay", "$stepDelay ms per MOVE event")
             MathLine("Total duration", "$samples * $stepDelay = $totalMs ms")
         }
@@ -102,7 +103,7 @@ fun CurveRawValuesCard(
     onApplyRaw: (xGain: Float, yGain: Float, limit: Float, deadzonePct: Float, samples: Int, stepDelayMs: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     var xText by remember { mutableStateOf("%.2f".format(state.xGain)) }
     var yText by remember { mutableStateOf("%.2f".format(state.yGain)) }
     var limText by remember { mutableStateOf("%.2f".format(state.limit)) }
@@ -147,7 +148,7 @@ fun CurveRawValuesCard(
                 RawNumericField("Deadzone % (0..50)", dzText, { dzText = it }, Modifier.weight(1f))
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RawNumericField("Samples (6..48)", sampText, { sampText = it }, Modifier.weight(1f))
+                RawNumericField("Samples (6..60)", sampText, { sampText = it }, Modifier.weight(1f))
                 RawNumericField("Step Delay ms", delayText, { delayText = it }, Modifier.weight(1f))
             }
             LiquidGlassButton(
@@ -159,7 +160,7 @@ fun CurveRawValuesCard(
                     val yg = yText.toFloatOrNull()?.coerceIn(0.05f, 50.00f) ?: state.yGain
                     val lim = limText.toFloatOrNull()?.coerceIn(0.10f, 10.00f) ?: state.limit
                     val dz = dzText.toFloatOrNull()?.coerceIn(0f, 50f) ?: (state.deadzone.endInclusive * 100f)
-                    val samp = sampText.toIntOrNull()?.coerceIn(6, 48) ?: state.sampleCount()
+                    val samp = sampText.toIntOrNull()?.coerceIn(6, 60) ?: state.sampleCount()
                     val dMs = delayText.toIntOrNull()?.coerceIn(1, 100) ?: state.stepDelayMs
                     onApplyRaw(xg, yg, lim, dz, samp, dMs)
                 },
@@ -182,7 +183,7 @@ fun BoostRawValuesCard(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
 
     LiquidGlassCollapsibleCard(
         title = "MATH / RAW VALUES",

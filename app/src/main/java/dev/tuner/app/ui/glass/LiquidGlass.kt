@@ -1,6 +1,8 @@
 package dev.tuner.app.ui.glass
 
 import android.os.Build
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,6 +11,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -35,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -211,9 +215,9 @@ fun LiquidGlassCard(
             width = 1.dp,
             brush = Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = if (isFull) 0.24f else 0.18f),
-                    TunerColors.line.copy(alpha = 0.65f),
-                    TunerColors.lineDark.copy(alpha = 0.85f),
+                    TunerColors.line,
+                    TunerColors.line.copy(alpha = 0.55f),
+                    TunerColors.lineDark,
                 ),
             ),
             shape = shape,
@@ -243,18 +247,27 @@ fun LiquidGlassButton(
     accent: Boolean = false,
     filledAccent: Boolean = false,
     danger: Boolean = false,
+    flashSuccess: Boolean = false,
     cornerRadius: Dp = 12.dp,
     minHeight: Dp = 52.dp,
 ) {
     val tier = LocalGlassTier.current
     val isOff = tier == GlassTier.OFF
     val shape = RoundedCornerShape(cornerRadius)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (!isOff && pressed && enabled) 0.97f else 1f,
+        animationSpec = tween(durationMillis = if (isOff) 0 else 90),
+        label = "btn_press_scale",
+    )
 
     val tint = if (danger) TunerColors.danger else TunerColors.accent
 
     val textColor: Color = when {
         !enabled -> TunerColors.textMuted.copy(alpha = 0.55f)
         filledAccent -> TunerColors.bg
+        flashSuccess -> TunerColors.accent
         accent || danger -> tint
         else -> TunerColors.textPrimary
     }
@@ -264,6 +277,7 @@ fun LiquidGlassButton(
             if (isOff) TunerColors.surfaceSolid else TunerColors.bg.copy(alpha = 0.45f),
             shape,
         )
+        flashSuccess -> Modifier.background(TunerColors.accent.copy(alpha = 0.22f), shape)
         filledAccent -> if (isOff) {
             Modifier.background(tint, shape)
         } else {
@@ -310,6 +324,7 @@ fun LiquidGlassButton(
             1.dp,
             when {
                 !enabled -> TunerColors.line.copy(alpha = 0.45f)
+                flashSuccess -> TunerColors.accent
                 filledAccent || accent || danger -> tint
                 else -> TunerColors.line
             },
@@ -318,14 +333,16 @@ fun LiquidGlassButton(
     } else {
         val topBorder = when {
             !enabled -> TunerColors.line.copy(alpha = 0.3f)
+            flashSuccess -> TunerColors.accent
             filledAccent -> Color.White.copy(alpha = 0.5f)
             accent || danger -> tint.copy(alpha = 0.95f)
-            else -> Color.White.copy(alpha = 0.24f)
+            else -> TunerColors.line
         }
         val bottomBorder = when {
             !enabled -> TunerColors.lineDark.copy(alpha = 0.4f)
+            flashSuccess -> TunerColors.accent.copy(alpha = 0.6f)
             filledAccent || accent || danger -> tint.copy(alpha = 0.45f)
-            else -> TunerColors.lineDark.copy(alpha = 0.85f)
+            else -> TunerColors.lineDark
         }
         Modifier.border(
             1.dp,
@@ -336,6 +353,10 @@ fun LiquidGlassButton(
 
     Row(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .heightIn(min = minHeight.coerceAtLeast(48.dp))
             .clip(shape)
             .then(bgModifier)
@@ -343,7 +364,7 @@ fun LiquidGlassButton(
             .clickable(
                 enabled = enabled,
                 role = Role.Button,
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = ripple(color = if (filledAccent) TunerColors.bg.copy(alpha = 0.25f) else tint.copy(alpha = 0.24f)),
                 onClick = onClick,
             )
@@ -353,7 +374,7 @@ fun LiquidGlassButton(
     ) {
         MonoText(
             text = label.uppercase(),
-            style = TunerType.label11.copy(fontWeight = if (accent || filledAccent) FontWeight.Bold else FontWeight.Medium),
+            style = TunerType.label11.copy(fontWeight = if (accent || filledAccent || flashSuccess) FontWeight.Bold else FontWeight.Medium),
             color = textColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

@@ -8,10 +8,14 @@ import dev.tuner.app.core.curve.CurvePlayConfig
 import dev.tuner.app.core.curve.CurvePlayer
 import dev.tuner.app.core.curve.CurvePoint
 import dev.tuner.app.core.curve.CurvePreset
+import dev.tuner.app.core.curve.CurveRepository
+import dev.tuner.app.core.curve.DragPhysics
 import dev.tuner.app.core.curve.GestureClass
 import dev.tuner.app.core.curve.GraphTuneBundle
 import dev.tuner.app.core.curve.GraphTuneState
 import dev.tuner.app.core.curve.GraphTuneStore
+import dev.tuner.app.core.curve.IosNormalDpiPreset
+import dev.tuner.app.core.curve.MotionEventType
 import dev.tuner.app.core.curve.ShaperParams
 import dev.tuner.app.core.profile.AxisGainProfile
 import dev.tuner.app.core.profile.ProfileRepository
@@ -49,6 +53,7 @@ data class CurveUiState(
     val dragState: GraphTuneState = GraphTuneState.defaultFor(GestureClass.DRAG),
     val activeChannel: String = "SWIPE",
     val activePresetTag: CurveQuickPreset? = CurveQuickPreset.S_CURVE,
+    val activeIosPreset: IosNormalDpiPreset? = null,
     val previousSwipePoints: List<CurvePoint>? = null,
     val previousDragPoints: List<CurvePoint>? = null,
     val abShowPrevious: Boolean = false,
@@ -70,12 +75,17 @@ data class CurveUiState(
     val statusMessage: String? = null,
     val errorMessage: String? = null,
     val actualTrace: List<Pair<Float, Float>> = emptyList(),
+    val swipePhysics: DragPhysics = DragPhysics(distancePx = 320f, durationMs = 120L, samples = 24),
+    val dragPhysics: DragPhysics = DragPhysics(distancePx = 240f, durationMs = 220L, samples = 30),
 ) {
     val activeGesture: GestureClass
         get() = if (activeChannel == "DRAG") GestureClass.DRAG else GestureClass.SWIPE
 
     val activeState: GraphTuneState
         get() = if (activeChannel == "DRAG") dragState else swipeState
+
+    val activePhysics: DragPhysics
+        get() = if (activeChannel == "DRAG") dragPhysics else swipePhysics
 
     val activeCurve: CurveModel
         get() = activeState.toCurveModel()
@@ -115,6 +125,7 @@ class CurveViewModel(
     private val onShaperParamsChanged: ((ShaperParams) -> Unit)? = null,
     private val autoRevertGuard: AutoRevertGuard? = null,
     private val onTerminalLog: ((command: String, output: String) -> Unit)? = null,
+    private val curveRepository: CurveRepository? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(buildInitialState())
@@ -150,6 +161,8 @@ class CurveViewModel(
             previousDragPoints = saved.previousDragPoints,
             registerStatusMessage = if (swipeInit.registered) swipeInit.formatRegisteredStatus() else null,
             isBackendOnline = shellRouter.currentTier.value != ShellTier.EXPORT,
+            swipePhysics = curveRepository?.physicsFor(GestureClass.SWIPE) ?: DragPhysics(distancePx = 320f, durationMs = 120L, samples = 24),
+            dragPhysics = curveRepository?.physicsFor(GestureClass.DRAG) ?: DragPhysics(distancePx = 240f, durationMs = 220L, samples = 30),
         )
     }
 
@@ -211,6 +224,28 @@ class CurveViewModel(
         }
     }
 
+    fun updateDragPhysics(value: DragPhysics) {
+        val clamped = value.clamped()
+        _uiState.update { st ->
+            if (st.activeGesture == GestureClass.DRAG) {
+                st.copy(dragPhysics = clamped)
+            } else {
+                st.copy(swipePhysics = clamped)
+            }
+        }
+        curveRepository?.savePhysics(_uiState.value.activeGesture, clamped)
+    }
+
+    fun resetDragPhysics() {
+        val gesture = _uiState.value.activeGesture
+        val defaults = if (gesture == GestureClass.DRAG) {
+            DragPhysics(distancePx = 240f, durationMs = 220L, samples = 30)
+        } else {
+            DragPhysics(distancePx = 320f, durationMs = 120L, samples = 24)
+        }
+        updateDragPhysics(defaults)
+    }
+
     private fun updateActiveState(
         st: CurveUiState,
         transform: (GraphTuneState) -> GraphTuneState,
@@ -235,6 +270,7 @@ class CurveViewModel(
             updateActiveState(
                 st.copy(
                     activePresetTag = preset,
+                    activeIosPreset = null,
                     selectedPointIndex = null,
                     abShowPrevious = false,
                     registerStatusMessage = null,
@@ -247,6 +283,66 @@ class CurveViewModel(
                     smoothness = smooth,
                     xPoints = if (s.splitXY) pts else s.xPoints,
                     yPoints = if (s.splitXY) pts else s.yPoints,
+                    registered = false,
+                )
+            }
+        }
+    }
+
+    /**
+     * Applies an iOS Normal DPI preset strictly in normalized curve/physics coordinates.
+     * Does NOT invoke `wm density` or alter Android display DPI in any way.
+     */
+    fun applyIosPreset(preset: IosNormalDpiPreset) {
+        val targetGesture = preset.targetGesture
+        val targetChannel = if (targetGesture == GestureClass.DRAG) "DRAG" else "SWIPE"
+        val tuneState = preset.buildTuneState()
+        val physics = preset.buildDragPhysics()
+        _uiState.update { st ->
+            val updated = st.copy(
+                activeChannel = targetChannel,
+                activePresetTag = null,
+                activeIosPreset = preset,
+                selectedPointIndex = null,
+                selectedXPointIndex = null,
+                selectedYPointIndex = null,
+                abShowPrevious = false,
+                swipeState = if (targetGesture == GestureClass.SWIPE) tuneState else st.swipeState,
+                dragState = if (targetGesture == GestureClass.DRAG) tuneState else st.dragState,
+                swipePhysics = if (targetGesture == GestureClass.SWIPE) physics else st.swipePhysics,
+                dragPhysics = if (targetGesture == GestureClass.DRAG) physics else st.dragPhysics,
+                registerStatusMessage = null,
+                statusMessage = "${preset.displayName} loaded · DPI unchanged (device default) · Tap REGISTER CURVE or TEST ${targetGesture.label}",
+                errorMessage = null,
+            )
+            syncShaperParams(updated)
+            updated
+        }
+        curveRepository?.savePhysics(targetGesture, physics)
+        val cmdSummary = "ios preset ${preset.displayName.lowercase().replace(' ', '_')} x${"%.2f".format(tuneState.xGain)} y${"%.2f".format(tuneState.yGain)} ${physics.samples}evt dpi=default"
+        onTerminalLog?.invoke(cmdSummary, "OK (NO DPI CHANGE)")
+    }
+
+    /**
+     * Maps the beginner-friendly iOS Sensi Scale (0..100) directly onto the active gesture curve
+     * without modifying Android display DPI.
+     */
+    fun applyIosSensiScale(scale: Int) {
+        val m = dev.tuner.app.core.curve.IosSensiScaleMapper.map(scale)
+        _uiState.update { st ->
+            updateActiveState(
+                st.copy(
+                    activeIosPreset = null,
+                    registerStatusMessage = null,
+                    statusMessage = "Scale ${m.scale}: X ${"%.2f".format(m.xGain)} · Y ${"%.2f".format(m.yGain)} · ${m.samples} samples (DPI default)",
+                ),
+            ) { s ->
+                s.copy(
+                    xGain = m.xGain,
+                    yGain = m.yGain,
+                    smoothness = m.smoothness,
+                    deadzone = 0f..m.deadzoneEnd,
+                    limit = m.maxPull,
                     registered = false,
                 )
             }
@@ -695,29 +791,50 @@ class CurveViewModel(
 
         val start = 360f to (if (gesture == GestureClass.DRAG) 1100f else 1000f)
         val end = (if (gesture == GestureClass.DRAG) 460f else 620f) to (if (gesture == GestureClass.DRAG) 740f else 820f)
-        val commands = curvePlayer.buildScript(targetState, start, end)
-        _uiState.update { it.copy(testingSwipe = true, testSwipeResult = "Sending $ch...") }
+        val physics = if (gesture == GestureClass.DRAG) st.dragPhysics else st.swipePhysics
+        val commands = curvePlayer.buildScript(targetState, start, end, physics = physics)
+        val activeIos = st.activeIosPreset?.takeIf { it.targetGesture == gesture }
+        val brakeNote = if (physics.brakeZonePx > 0f) " · Brake ${physics.brakeZonePx.roundToInt()}px" else ""
+        val presetNote = activeIos?.let { " · ${it.displayName} (DPI default)" } ?: ""
+        _uiState.update { it.copy(testingSwipe = true, testSwipeResult = "Sending $ch (${commands.size} events)...") }
         viewModelScope.launch {
             var sent = 0
             var allOk = true
+            var upSent = false
+            var firstError: String? = null
+            val lastCmd = commands.lastOrNull()
             try {
                 withContext(Dispatchers.IO) {
                     commands.forEach { cmd ->
                         val res = shellRouter.exec(cmd.toShellCommand(), 2_000L)
-                        if (res.isSuccess) sent++ else allOk = false
+                        if (res.isSuccess) {
+                            sent++
+                            if (cmd.type == MotionEventType.UP) upSent = true
+                        } else {
+                            allOk = false
+                            if (firstError == null) {
+                                firstError = res.stderr.ifBlank { "exit ${res.exitCode}" }.take(60)
+                            }
+                        }
+                    }
+                    if (!upSent && lastCmd != null) {
+                        val upFallback = "input motionevent UP ${lastCmd.x.roundToInt()} ${lastCmd.y.roundToInt()}"
+                        runCatching { shellRouter.exec(upFallback, 2_000L) }
                     }
                 }
             } finally {
-                val status = if (allOk && sent > 0) "OK" else "FAILED"
-                val resultText = "TEST $ch: $sent events · custom $pts pts · X $xStr · Y $yStr · dz $dzStr · lim $limStr · Shell: $status$unregNote"
+                val status = if (allOk && sent == commands.size && sent > 0) "OK" else "FAILED"
+                val shellLabel = if (status == "OK") "OK" else "FAILED${firstError?.let { " ($it)" } ?: ""}"
+                val ratioStr = "%.2f".format(targetState.yxRatio)
+                val resultText = "TEST $ch: $sent/${commands.size} events · $pts pts · X $xStr · Y $yStr (Y/X $ratioStr) · ${physics.velocityProfile.label}$brakeNote · Deadzone ${(targetState.deadzone.endInclusive * 100).roundToInt()}% · Max Pull ${limStr}x$presetNote · Shell: $shellLabel$unregNote"
                 auditLogRepository?.append(
                     keyId = "curve.test.${ch.lowercase()}",
                     oldValue = null,
-                    newValue = "${targetState.formatAuditDetail()} events=$sent",
+                    newValue = "${targetState.formatAuditDetail()} events=$sent/${commands.size} profile=${physics.velocityProfile.name}",
                     result = status,
                     detail = "ts=${System.currentTimeMillis()}",
                 )
-                onTerminalLog?.invoke("test ${ch.lowercase()} ${sent}evt x$xStr y$yStr", status)
+                onTerminalLog?.invoke("test ${ch.lowercase()} ${sent}/${commands.size}evt x$xStr y$yStr", shellLabel)
                 _uiState.update {
                     it.copy(
                         testingSwipe = false,

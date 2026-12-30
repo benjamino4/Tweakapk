@@ -157,7 +157,8 @@ class Phase75Test {
     fun shaperMotionScriptIsValid() {
         val params = ShaperParams.fromPreset(ShaperPreset.S_CURVE)
         val cmds = params.toMotionScript(GestureClass.SWIPE, start = 100f to 200f, end = 500f to 200f)
-        assertEquals(params.swipeSampleCount + 2, cmds.size)
+        val expectedSamples = params.tuneStateFor(GestureClass.SWIPE).copy(smoothness = params.smoothness).sampleCount()
+        assertEquals(expectedSamples + 2, cmds.size)
         assertTrue(cmds.first().startsWith("input motionevent DOWN "))
         assertTrue(cmds.last().startsWith("input motionevent UP "))
     }

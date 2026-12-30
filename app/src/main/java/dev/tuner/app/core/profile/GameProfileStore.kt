@@ -9,7 +9,10 @@ import dev.tuner.app.core.curve.GestureClass
 import dev.tuner.app.core.curve.GraphTuneBundle
 import dev.tuner.app.core.curve.GraphTuneState
 import dev.tuner.app.core.curve.GraphTuneStore
+import dev.tuner.app.core.curve.IosNormalDpiPreset
 import dev.tuner.app.core.curve.ShaperParams
+import dev.tuner.app.core.lock.BandMode
+import dev.tuner.app.core.lock.RailRepository
 import dev.tuner.app.core.registry.AuditLogRepository
 import dev.tuner.app.core.registry.KeyDescriptor
 import dev.tuner.app.core.registry.KeyTier
@@ -27,6 +30,14 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 @Serializable
+data class RailPresetSnapshot(
+    val headY: Float = 0.42f,
+    val tolerance: Float = 0.06f,
+    val returnMs: Int = 120,
+    val mode: BandMode = BandMode.CLAMP,
+)
+
+@Serializable
 data class GameProfile(
     val name: String,
     val settingsMap: Map<String, String> = emptyMap(),
@@ -35,6 +46,9 @@ data class GameProfile(
     val boostToggles: Map<String, Boolean> = emptyMap(),
     val resolutionPreset: String = "stock_720",
     val debloatToggles: Map<String, Boolean> = emptyMap(),
+    val iosScale: Int? = null,
+    val railConfig: RailPresetSnapshot? = null,
+    val keepDeviceDefaultDpi: Boolean = false,
     val isBuiltIn: Boolean = false,
     val updatedAtMs: Long = 0L,
 )
@@ -63,11 +77,66 @@ class GameProfileStore(
     private val auditLog: AuditLogRepository,
     private val shaperParamsProvider: () -> ShaperParams,
     private val onShaperParamsUpdated: (ShaperParams) -> Unit,
+    private val railRepository: RailRepository? = null,
+    private val iosScaleProvider: (() -> Int)? = null,
+    private val onIosScaleLoaded: ((Int) -> Unit)? = null,
 ) {
     companion object {
         private const val FILE_NAME = "game_profiles.json"
 
         fun builtInPresets(): List<GameProfile> = listOf(
+            GameProfile(
+                name = "Balanced",
+                isBuiltIn = true,
+                keepDeviceDefaultDpi = true,
+                iosScale = 50,
+                settingsMap = mapOf(
+                    "settings.system.pointer_speed" to "2",
+                    "settings.secure.touch_slop" to "8",
+                ),
+                swipeTuneState = GraphTuneState.defaultFor(GestureClass.SWIPE).copy(registered = true),
+                dragTuneState = GraphTuneState.defaultFor(GestureClass.DRAG).copy(registered = true),
+                boostToggles = mapOf("keep_alive" to true, "disable_battery_saver" to true),
+                resolutionPreset = "stock_720",
+            ),
+            GameProfile(
+                name = IosNormalDpiPreset.IOS_NORMAL_DPI_DRAG.displayName,
+                isBuiltIn = true,
+                keepDeviceDefaultDpi = true,
+                iosScale = 75,
+                settingsMap = mapOf(
+                    "settings.system.pointer_speed" to "4",
+                    "settings.secure.touch_slop" to "6",
+                ),
+                swipeTuneState = GraphTuneState.defaultFor(GestureClass.SWIPE).copy(
+                    xGain = 1.40f,
+                    yGain = 1.65f,
+                    smoothness = 0.72f,
+                    deadzone = 0f..0.02f,
+                    limit = 3.0f,
+                    registered = true,
+                ),
+                dragTuneState = IosNormalDpiPreset.IOS_NORMAL_DPI_DRAG.buildTuneState().copy(registered = true),
+                boostToggles = mapOf("keep_alive" to true, "pin_active" to true, "disable_battery_saver" to true),
+                resolutionPreset = "stock_720",
+            ),
+            GameProfile(
+                name = IosNormalDpiPreset.IOS_FLICK.displayName,
+                isBuiltIn = true,
+                keepDeviceDefaultDpi = true,
+                iosScale = 85,
+                settingsMap = mapOf(
+                    "settings.system.pointer_speed" to "6",
+                    "settings.secure.touch_slop" to "4",
+                ),
+                swipeTuneState = IosNormalDpiPreset.IOS_FLICK.buildTuneState().copy(registered = true),
+                dragTuneState = IosNormalDpiPreset.IOS_NORMAL_DPI_DRAG.buildTuneState().copy(
+                    smoothness = 0.55f,
+                    registered = true,
+                ),
+                boostToggles = mapOf("keep_alive" to true, "pin_active" to true, "boost_ui_speed" to true),
+                resolutionPreset = "stock_720",
+            ),
             GameProfile(
                 name = "AR Spray",
                 isBuiltIn = true,
@@ -256,6 +325,43 @@ class GameProfileStore(
                 ),
                 resolutionPreset = "res_540",
             ),
+            GameProfile(
+                name = "Recoil Heavy",
+                isBuiltIn = true,
+                keepDeviceDefaultDpi = true,
+                iosScale = 68,
+                settingsMap = mapOf(
+                    "settings.system.pointer_speed" to "3",
+                    "settings.secure.touch_slop" to "5",
+                ),
+                swipeTuneState = GraphTuneState(
+                    gesture = GestureClass.SWIPE,
+                    points = CurveModel.recoilHeavyPoints(),
+                    xGain = 1.00f,
+                    yGain = 1.65f,
+                    smoothness = 0.78f,
+                    deadzone = 0f..0.03f,
+                    limit = 2.4f,
+                    registered = true,
+                ),
+                dragTuneState = GraphTuneState(
+                    gesture = GestureClass.DRAG,
+                    points = CurveModel.recoilHeavyPoints(),
+                    xGain = 1.00f,
+                    yGain = 2.35f,
+                    smoothness = 0.82f,
+                    deadzone = 0f..0.03f,
+                    limit = 3.0f,
+                    registered = true,
+                ),
+                boostToggles = mapOf(
+                    "keep_alive" to true,
+                    "pin_active" to true,
+                    "ignore_doze" to true,
+                    "disable_battery_saver" to true,
+                ),
+                resolutionPreset = "stock_720",
+            ),
         )
     }
 
@@ -294,6 +400,14 @@ class GameProfileStore(
         val boostOnly = boostState.toggleStates.filterKeys { !it.startsWith("debloat_") && !it.startsWith("freeze_") }
         val debloatOnly = boostState.toggleStates.filterKeys { it.startsWith("debloat_") || it.startsWith("freeze_") }
 
+        val railSnap = railRepository?.activeRail()?.let {
+            RailPresetSnapshot(
+                headY = it.headY,
+                tolerance = it.tolerance,
+                returnMs = it.returnMs,
+                mode = it.bandMode,
+            )
+        }
         val profile = GameProfile(
             name = cleanName,
             settingsMap = keyMap,
@@ -302,6 +416,9 @@ class GameProfileStore(
             boostToggles = boostOnly,
             resolutionPreset = resolutionManager.state.value.selectedPresetId,
             debloatToggles = debloatOnly,
+            iosScale = iosScaleProvider?.invoke(),
+            railConfig = railSnap,
+            keepDeviceDefaultDpi = resolutionManager.state.value.selectedPresetId == "stock_720",
             isBuiltIn = false,
             updatedAtMs = System.currentTimeMillis(),
         )
@@ -402,13 +519,20 @@ class GameProfileStore(
             results += "Boost" to if (fail == 0) "OK ($ok)" else "FAILED ($ok/${ok + fail})"
         }
 
-        // 4) Resolution preset
-        if (profile.resolutionPreset.isNotBlank()) {
+        // 4) Resolution preset (skipped for iOS / default-DPI presets so wm density stays untouched)
+        if (profile.keepDeviceDefaultDpi) {
+            results += "Resolution" to "OK (DPI default unchanged)"
+        } else if (profile.resolutionPreset.isNotBlank()) {
             resolutionManager.selectPreset(profile.resolutionPreset)
             val resMsg = resolutionManager.applySelected(armAutoRevert = false)
             val resOk = resMsg.startsWith("OK")
             if (!resOk) allOk = false
             results += "Resolution" to if (resOk) "OK (${profile.resolutionPreset})" else "FAILED ($resMsg)"
+        }
+
+        // 4b) Sync iOS scale value when stored
+        profile.iosScale?.let { scale ->
+            onIosScaleLoaded?.invoke(scale.coerceIn(0, 100))
         }
 
         // 5) Debloat / freeze toggles
@@ -440,6 +564,35 @@ class GameProfileStore(
             category = "PROFILE",
         )
         report
+    }
+
+    fun rename(oldName: String, newName: String): Boolean {
+        val cleanNew = newName.trim()
+        if (cleanNew.isBlank()) return false
+        val target = _profiles.value.firstOrNull { it.name.equals(oldName, ignoreCase = true) } ?: return false
+        if (target.isBuiltIn) return false
+        if (_profiles.value.any { !it.name.equals(oldName, ignoreCase = true) && it.name.equals(cleanNew, ignoreCase = true) }) {
+            return false
+        }
+        _profiles.value = _profiles.value.map { p ->
+            if (p.name.equals(oldName, ignoreCase = true)) {
+                p.copy(name = cleanNew, updatedAtMs = System.currentTimeMillis())
+            } else {
+                p
+            }
+        }
+        if (_activeName.value.equals(oldName, ignoreCase = true)) {
+            _activeName.value = cleanNew
+        }
+        persistCustom()
+        auditLog.append(
+            keyId = "game_profile.rename",
+            oldValue = oldName,
+            newValue = cleanNew,
+            result = "OK",
+            category = "PROFILE",
+        )
+        return true
     }
 
     fun delete(name: String): Boolean {

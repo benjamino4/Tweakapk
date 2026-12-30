@@ -127,6 +127,7 @@ fun HeadLevelQuickCard(
                                 mode = m
                                 val updated = activeCircle.copy(bandMode = m)
                                 AppGraph.lockRepository.saveCircle(updated)
+                                AppGraph.railRepository.saveRail(toHeadLevelLock(updated, screenW, screenH))
                                 statusText = "Mode set: ${m.name}"
                             }
                             .testTag("head_lock_mode_${m.name.lowercase()}"),
@@ -145,12 +146,13 @@ fun HeadLevelQuickCard(
                 }
             }
 
+            val editModeOn by LockCircleOverlay.editModeFlow.collectAsStateWithLifecycle()
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 LiquidGlassButton(
-                    label = if (overlayRunning) "STOP OVERLAY" else "EDIT OVERLAY",
+                    label = if (overlayRunning) "HIDE OVERLAY" else "SHOW OVERLAY",
                     filledAccent = !overlayRunning,
                     minHeight = 50.dp,
                     onClick = {
@@ -158,16 +160,16 @@ fun HeadLevelQuickCard(
                             val stop = Intent(context, LockCircleOverlay::class.java)
                                 .setAction(LockCircleOverlay.ACTION_STOP)
                             runCatching { context.startService(stop) }
-                            statusText = "Overlay closed"
+                            statusText = "Overlay closed (rail saved)"
                         } else if (!OverlayCompat.canDraw(context)) {
                             OverlayCompat.requestPermission(context)
-                            statusText = "Grant overlay permission, then tap EDIT OVERLAY again."
+                            statusText = "Grant overlay permission, then tap SHOW OVERLAY again."
                         } else {
                             LockCircleOverlay.editingCircle = activeCircle.copy(bandMode = mode)
                             runCatching {
                                 val start = Intent(context, LockCircleOverlay::class.java).apply {
                                     action = LockCircleOverlay.ACTION_SET_EDIT_MODE
-                                    putExtra(LockCircleOverlay.EXTRA_EDIT_MODE, true)
+                                    putExtra(LockCircleOverlay.EXTRA_EDIT_MODE, false)
                                 }
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                     context.startForegroundService(start)
@@ -175,7 +177,7 @@ fun HeadLevelQuickCard(
                                     context.startService(start)
                                 }
                             }
-                            statusText = "Drag circle to head level, resize handle, then tap LOCK."
+                            statusText = "Pass-through ON. Tap EDIT handle or EDIT button to move."
                         }
                     },
                     modifier = Modifier
@@ -183,36 +185,67 @@ fun HeadLevelQuickCard(
                         .testTag("head_lock_edit_overlay_button"),
                 )
                 LiquidGlassButton(
-                    label = if (busy) "RUNNING..." else "TEST SCRIPT",
-                    enabled = isOnline && !busy,
+                    label = if (overlayRunning && editModeOn) "DONE EDIT" else "EDIT RAIL",
                     accent = true,
                     minHeight = 50.dp,
                     onClick = {
-                        scope.launch {
-                            busy = true
-                            try {
-                                val lock = toHeadLevelLock(activeCircle.copy(bandMode = mode), screenW, screenH)
-                                val res = AppGraph.headLevelExecutor.execute(
-                                    lock = lock,
-                                    tier = "SCRIPTED",
-                                    screenW = screenW,
-                                    screenH = screenH,
-                                )
-                                statusText = if (res.succeeded) {
-                                    "OK: test ${mode.name} (${res.commandsSent} cmds)"
-                                } else {
-                                    "FAILED: ${res.note ?: "shell error"}"
+                        if (!OverlayCompat.canDraw(context)) {
+                            OverlayCompat.requestPermission(context)
+                            statusText = "Grant overlay permission first."
+                        } else {
+                            LockCircleOverlay.editingCircle = activeCircle.copy(bandMode = mode)
+                            runCatching {
+                                val nextEdit = if (overlayRunning) !editModeOn else true
+                                val intent = Intent(context, LockCircleOverlay::class.java).apply {
+                                    action = LockCircleOverlay.ACTION_SET_EDIT_MODE
+                                    putExtra(LockCircleOverlay.EXTRA_EDIT_MODE, nextEdit)
                                 }
-                            } finally {
-                                busy = false
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                    context.startForegroundService(intent)
+                                } else {
+                                    context.startService(intent)
+                                }
                             }
+                            statusText = if (overlayRunning && editModeOn) "Pass-through restored." else "Edit mode ON — drag circle, resize, or tap LOCK."
                         }
                     },
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("head_lock_test_button"),
+                        .testTag("head_lock_toggle_edit_button"),
                 )
             }
+
+            LiquidGlassButton(
+                label = if (busy) "RUNNING..." else "TEST RAIL SCRIPT",
+                enabled = isOnline && !busy,
+                accent = true,
+                minHeight = 48.dp,
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        try {
+                            val rail = toHeadLevelLock(activeCircle.copy(bandMode = mode), screenW, screenH)
+                            AppGraph.railRepository.saveRail(rail)
+                            val res = AppGraph.railExecutor.execute(
+                                rail = rail,
+                                tier = "SCRIPTED",
+                                screenW = screenW,
+                                screenH = screenH,
+                            )
+                            statusText = if (res.succeeded) {
+                                "OK: test ${mode.name} (${res.commandsSent} cmds)"
+                            } else {
+                                "FAILED: ${res.note ?: "shell error"}"
+                            }
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("head_lock_test_button"),
+            )
 
             statusText?.let { msg ->
                 MonoText(
