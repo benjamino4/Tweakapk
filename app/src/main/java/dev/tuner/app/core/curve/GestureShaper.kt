@@ -87,10 +87,11 @@ data class GraphTuneState(
     val xDeadzone: ClosedFloatingPointRange<Float>? = null,
     @Serializable(with = FloatRangeSerializer::class)
     val yDeadzone: ClosedFloatingPointRange<Float>? = null,
+    val stepDelayMs: Int = 12,
     val registered: Boolean = false,
 ) {
     val yxRatio: Float
-        get() = yGain.coerceIn(0.10f, 10.00f) / xGain.coerceIn(0.10f, 10.00f)
+        get() = yGain.coerceIn(0.05f, 50.00f) / xGain.coerceIn(0.05f, 50.00f)
 
     fun effectiveXPoints(): List<CurvePoint> =
         if (splitXY && !xPoints.isNullOrEmpty() && xPoints.size >= 2) xPoints else points
@@ -99,10 +100,10 @@ data class GraphTuneState(
         if (splitXY && !yPoints.isNullOrEmpty() && yPoints.size >= 2) yPoints else points
 
     fun effectiveXLimit(): Float =
-        (if (splitXY) xLimit ?: limit else limit).coerceIn(0.50f, 2.00f)
+        (if (splitXY) xLimit ?: limit else limit).coerceIn(0.10f, 10.00f)
 
     fun effectiveYLimit(): Float =
-        (if (splitXY) yLimit ?: limit else limit).coerceIn(0.50f, 2.00f)
+        (if (splitXY) yLimit ?: limit else limit).coerceIn(0.10f, 10.00f)
 
     fun effectiveXDeadzone(): ClosedFloatingPointRange<Float> {
         val dz = if (splitXY) xDeadzone ?: deadzone else deadzone
@@ -118,11 +119,16 @@ data class GraphTuneState(
 
     fun sampleCount(): Int = (6 + smoothness.coerceIn(0f, 1f) * 42f).roundToInt().coerceIn(6, 48)
 
+    fun totalDurationMs(): Long = (sampleCount() * stepDelayMs.coerceIn(1, 100)).toLong()
+
     fun toCurveModel(overridePoints: List<CurvePoint>? = null): CurveModel =
         CurveModel.fromPoints(overridePoints ?: points, smoothness)
 
     fun formatRegisteredStatus(): String =
-        "REGISTERED: ${gesture.label} · ${points.size} pts · X ${"%.2f".format(xGain)} · Y ${"%.2f".format(yGain)} · Y/X ${"%.2f".format(yxRatio)} · smooth ${"%.2f".format(smoothness)} · phases ${phases.formatCompact()} · dz ${"%.2f".format(deadzone.endInclusive)} · lim ${"%.2f".format(limit)}"
+        "REGISTERED ${gesture.label} · ${points.size} pts · Pull X ${"%.2f".format(xGain)}x Y ${"%.2f".format(yGain)}x · Max ${"%.2f".format(limit)}x · Start ${phaseWord(phases.start)} · Mid ${phaseWord(phases.mid)} · End ${phaseWord(phases.end)} · Deadzone ${(deadzone.endInclusive * 100).roundToInt()}% · Smooth ${(smoothness * 100).roundToInt()}%"
+
+    fun formatUnregisteredStatus(): String =
+        "CUSTOM ${gesture.label} (unsaved) · ${points.size} pts · Pull X ${"%.2f".format(xGain)}x Y ${"%.2f".format(yGain)}x · Max ${"%.2f".format(limit)}x · Start ${phaseWord(phases.start)} · Mid ${phaseWord(phases.mid)} · End ${phaseWord(phases.end)} · Deadzone ${(deadzone.endInclusive * 100).roundToInt()}% · Smooth ${(smoothness * 100).roundToInt()}%"
 
     fun formatAuditDetail(): String =
         "gesture=${gesture.label} pts=${points.size} xGain=${"%.2f".format(xGain)} yGain=${"%.2f".format(yGain)} dz=${"%.2f".format(deadzone.endInclusive)} lim=${"%.2f".format(limit)} phases=${phases.formatCompact()} splitXY=$splitXY smooth=${"%.2f".format(smoothness)}"
@@ -214,12 +220,12 @@ data class ShaperParams(
     fun xGainFor(cls: GestureClass): Float = when (cls) {
         GestureClass.SWIPE -> swipeXGain
         GestureClass.DRAG -> dragXGain
-    }.coerceIn(0.10f, 10.00f)
+    }.coerceIn(0.05f, 50.00f)
 
     fun yGainFor(cls: GestureClass): Float = when (cls) {
         GestureClass.SWIPE -> swipeYGain
         GestureClass.DRAG -> dragYGain
-    }.coerceIn(0.10f, 10.00f)
+    }.coerceIn(0.05f, 50.00f)
 
     fun yxRatioFor(cls: GestureClass): Float =
         yGainFor(cls) / xGainFor(cls).coerceAtLeast(0.01f)
@@ -256,8 +262,8 @@ data class ShaperParams(
         if (dzEnd > 0f && t <= dzEnd) return 0f
         val remapped = ((t - dzEnd) / (1f - dzEnd).coerceAtLeast(1e-4f)).coerceIn(0f, 1f)
         val curved = curveFor(cls).evaluate(remapped)
-        val gained = curved * gainFor(cls).coerceIn(0.10f, 10.00f)
-        val maxLim = limitFor(cls).coerceIn(0.50f, 2.00f)
+        val gained = curved * gainFor(cls).coerceIn(0.05f, 50.00f)
+        val maxLim = limitFor(cls).coerceIn(0.10f, 10.00f)
         return gained.coerceIn(0f, maxLim)
     }
 
@@ -424,7 +430,13 @@ fun ShaperParams.toMotionScript(
         yGain = yGainFor(cls),
         smoothness = smoothness.coerceIn(0f, 1f),
         deadzone = deadzoneFor(cls),
-        limit = limitFor(cls).coerceIn(0.50f, 2.00f),
+        limit = limitFor(cls).coerceIn(0.10f, 10.00f),
     )
     return fallback.toMotionScript(start, end)
+}
+
+fun phaseWord(value: Float): String = when {
+    value < 0.85f -> "Soft"
+    value > 1.15f -> "Strong"
+    else -> "Normal"
 }

@@ -58,6 +58,15 @@ data class BoostUiState(
     val masterStatus: String? = null,
     val checkingStates: Boolean = false,
     val a11y: AccessibilitySnapshot = AccessibilitySnapshot(),
+    val perf: PerfSnapshot = PerfSnapshot(),
+    val checkingPerf: Boolean = false,
+    val fpsBoostSteps: List<BoostStepResult> = emptyList(),
+    val fpsBoostStatus: String? = null,
+    val runningFpsBoost: Boolean = false,
+    val killerBusy: Boolean = false,
+    val killerStatus: String? = null,
+    val rawSnapshot: BoostRawSnapshot = BoostRawSnapshot(),
+    val checkingRaw: Boolean = false,
 ) {
     val shortFfLabel: String
         get() = when {
@@ -82,6 +91,7 @@ class BoostEngine(
     private val freeFireDetector: FreeFireDetector = FreeFireDetector(DEFAULT_FF_PKG),
     private val boostOrchestrator: BoostOrchestrator = BoostOrchestrator(shellRouter, registry),
     private val accessibilityTuner: AccessibilityTuner = AccessibilityTuner(),
+    private val perfMonitor: PerfMonitor = PerfMonitor(shellRouter),
 ) {
     companion object {
         const val DEFAULT_FF_PKG = FreeFireDetector.DEFAULT_PACKAGE
@@ -137,6 +147,7 @@ class BoostEngine(
                     DebloatCatalog.GMS_PACKAGE -> "freeze_gms"
                     "com.google.android.apps.docs" -> "freeze_docs"
                     "com.google.android.apps.maps" -> "freeze_maps"
+                    "com.facebook.katana" -> "freeze_facebook"
                     "com.google.android.marvin.talkback" -> "freeze_talkback"
                     else -> "freeze_${entry.packageName}"
                 },
@@ -577,6 +588,105 @@ class BoostEngine(
             onStatusUpdate(summary)
         } finally {
             _state.update { it.copy(runningMaster = false) }
+        }
+        results
+    }
+
+    /**
+     * Kills cached background processes via `am kill-all` plus force-stops selected heavy apps.
+     */
+    suspend fun killBackgroundNow(selectedPkgs: Collection<String>): String = withContext(Dispatchers.IO) {
+        if (!ensureOnline()) {
+            val msg = offlineMessage()
+            _state.update { it.copy(killerStatus = msg) }
+            return@withContext msg
+        }
+        _state.update { it.copy(killerBusy = true, killerStatus = "Killing background apps...") }
+        try {
+            val allRes = shellRouter.exec("am kill-all", 6_000L)
+            val safeTargets = selectedPkgs
+                .filterNot { DebloatCatalog.isProtected(it) }
+                .distinct()
+            var stopped = 0
+            var failed = 0
+            for (pkg in safeTargets) {
+                val r = shellRouter.exec("am force-stop $pkg", 3_500L)
+                if (r.isSuccess) stopped++ else failed++
+            }
+            val msg = if (allRes.isSuccess) {
+                "OK: am kill-all + stopped $stopped/${safeTargets.size} heavy apps" +
+                    if (failed > 0) " ($failed failed)" else ""
+            } else {
+                "FAILED: ${allRes.stderr.ifBlank { "exit ${allRes.exitCode}" }}"
+            }
+            _state.update { it.copy(killerStatus = msg) }
+            auditLog.append("boost.bg_killer", null, "kill-all+${safeTargets.size}", if (allRes.isSuccess) "OK" else "FAILED", msg)
+            onStatusUpdate(if (allRes.isSuccess) "BG KILLED" else "KILL ERR")
+            msg
+        } finally {
+            _state.update { it.copy(killerBusy = false) }
+        }
+    }
+
+    suspend fun refreshPerfSnapshot(): PerfSnapshot = withContext(Dispatchers.IO) {
+        _state.update { it.copy(checkingPerf = true) }
+        try {
+            val snap = perfMonitor.sample(_state.value.detectedFfPackage)
+            _state.update { it.copy(perf = snap) }
+            snap
+        } finally {
+            _state.update { it.copy(checkingPerf = false) }
+        }
+    }
+
+    suspend fun sampleGfxFps(): PerfSnapshot = withContext(Dispatchers.IO) {
+        val gfx = perfMonitor.sampleGfxOnly(_state.value.detectedFfPackage)
+        _state.update { it.copy(perf = it.perf.copy(avgFrameMs = gfx.avgFrameMs, jankyPercent = gfx.jankyPercent, estimatedFps = gfx.estimatedFps, gfxSource = gfx.gfxSource)) }
+        gfx
+    }
+
+    suspend fun refreshRawBoostSnapshot(): BoostRawSnapshot = withContext(Dispatchers.IO) {
+        _state.update { it.copy(checkingRaw = true) }
+        try {
+            val snap = perfMonitor.readRawBoostValues(_state.value.detectedFfPackage)
+            _state.update { it.copy(rawSnapshot = snap) }
+            snap
+        } finally {
+            _state.update { it.copy(checkingRaw = false) }
+        }
+    }
+
+    /**
+     * One-tap 10-command FPS Boost Preset with per-step OK/FAILED feedback and final status.
+     */
+    suspend fun runFpsBoostPreset(): List<BoostStepResult> = withContext(Dispatchers.IO) {
+        if (!ensureOnline()) {
+            val offline = listOf(BoostStepResult("Backend", "shizuku", false, offlineMessage()))
+            _state.update { it.copy(fpsBoostSteps = offline, fpsBoostStatus = offlineMessage()) }
+            return@withContext offline
+        }
+        val ff = detectFreeFirePackage()
+        _state.update { it.copy(runningFpsBoost = true, fpsBoostSteps = emptyList(), fpsBoostStatus = "Applying 10 FPS steps...") }
+        val results = mutableListOf<BoostStepResult>()
+        try {
+            boostOrchestrator.runFpsBoostPreset(ff) { entry, _ ->
+                val step = BoostStepResult(entry.label, entry.cmd, entry.ok, entry.detail)
+                results += step
+                _state.update { it.copy(fpsBoostSteps = results.toList()) }
+                auditLog.append("boost.fps_preset.${entry.label}", null, entry.cmd, if (entry.ok) "OK" else "FAILED", entry.detail)
+            }
+            val okCount = results.count { it.ok }
+            val summary = if (okCount == results.size) {
+                "FPS BOOST APPLIED ($okCount/${results.size} OK)"
+            } else {
+                "FPS BOOST APPLIED · $okCount/${results.size} OK"
+            }
+            _state.update { it.copy(fpsBoostStatus = summary) }
+            onStatusUpdate("FPS BOOST APPLIED")
+            refreshAllStates()
+            refreshRawBoostSnapshot()
+        } finally {
+            _state.update { it.copy(runningFpsBoost = false) }
         }
         results
     }

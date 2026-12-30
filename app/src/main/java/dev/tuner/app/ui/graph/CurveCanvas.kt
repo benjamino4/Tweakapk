@@ -111,7 +111,7 @@ fun InteractiveCurveCanvas(
     val currentCurve by rememberUpdatedState(curve)
     val currentShowHandles by rememberUpdatedState(showHandles)
     val currentDeadzone by rememberUpdatedState(deadzoneEnd.coerceIn(0f, 0.50f))
-    val currentLimit by rememberUpdatedState(limit.coerceIn(0.50f, 2.00f))
+    val currentLimit by rememberUpdatedState(limit.coerceIn(0.10f, 10.00f))
     val currentOnSelectPoint by rememberUpdatedState(onSelectPoint)
     val currentOnMovePoint by rememberUpdatedState(onMovePoint)
     val currentOnMoveHandle by rememberUpdatedState(onMoveHandle)
@@ -328,10 +328,10 @@ fun InteractiveCurveCanvas(
                                 }
                                 is DragTarget.Limit -> {
                                     val rawLim = (1f - (change.position.y - pad) / h) * yMax
-                                    val lim = ((rawLim.coerceIn(0.50f, 2.00f)) * 20f).roundToInt() / 20f
+                                    val lim = ((rawLim.coerceIn(0.10f, 10.00f)) * 20f).roundToInt() / 20f
                                     currentOnLimitChange?.invoke(lim)
-                                    val limY = pad + (1f - (lim / yMax)) * h
-                                    liveTooltip = "LIM ${"%.2f".format(lim)}x" to Offset(change.position.x.coerceIn(pad, pad + w), limY)
+                                    val limY = pad + (1f - (lim.coerceIn(0f, yMax) / yMax)) * h
+                                    liveTooltip = "MAX ${"%.2f".format(lim)}x" to Offset(change.position.x.coerceIn(pad, pad + w), limY)
                                 }
                             }
                         },
@@ -445,10 +445,10 @@ fun InteractiveCurveCanvas(
                 }
             }
 
-            // 4. Draggable horizontal limit line (0.5..2.0x subtle red/orange + handle)
-            val lim = limit.coerceIn(0.50f, 2.00f)
+            // 4. Draggable horizontal limit line (0.10..10.00x subtle red/orange + handle; visually capped at top edge)
+            val lim = limit.coerceIn(0.10f, 10.00f)
             val limColor = Color(0xFFFF6E40)
-            val limY = pad + (1f - (lim / yMax)) * h
+            val limY = pad + (1f - (lim.coerceIn(0f, yMax) / yMax)) * h
             drawLine(
                 color = limColor.copy(alpha = 0.82f),
                 start = Offset(pad, limY),

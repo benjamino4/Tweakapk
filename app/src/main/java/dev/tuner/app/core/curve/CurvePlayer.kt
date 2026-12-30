@@ -76,10 +76,10 @@ class CurvePlayer(
         state: GraphTuneState,
         start: Pair<Float, Float>,
         end: Pair<Float, Float>,
-        totalDurationMs: Long = if (state.gesture == GestureClass.DRAG) 420L else 280L,
+        totalDurationMs: Long = state.totalDurationMs(),
     ): List<MotionCommand> {
         val n = state.sampleCount()
-        val totalMs = totalDurationMs.coerceIn(100L, 10_000L)
+        val totalMs = totalDurationMs.coerceIn(60L, 10_000L)
         val sx = start.first
         val sy = start.second
         val dx = end.first - sx
@@ -117,8 +117,8 @@ class CurvePlayer(
     fun buildCommands(curve: CurveModel, config: CurvePlayConfig): List<MotionCommand> {
         val n = config.sampleCount.coerceIn(6, 48)
         val totalMs = config.totalDurationMs.coerceIn(100L, 10_000L)
-        val xGain = config.xGain.coerceIn(0.10f, 10.00f)
-        val yGain = config.yGain.coerceIn(0.10f, 10.00f)
+        val xGain = config.xGain.coerceIn(0.05f, 50.00f)
+        val yGain = config.yGain.coerceIn(0.05f, 50.00f)
         val dx = (config.endX - config.startX) * xGain
         val dy = (config.endY - config.startY) * yGain
         val finalEndX = config.startX + dx
@@ -163,7 +163,7 @@ class CurvePlayer(
         onPlayStarted(curve, config)
 
         val path = ArrayList<Pair<Float, Float>>(commands.size)
-        val spanX = ((config.endX - config.startX) * config.xGain.coerceIn(0.10f, 10.00f))
+        val spanX = ((config.endX - config.startX) * config.xGain.coerceIn(0.05f, 50.00f))
             .let { if (abs(it) < 1f) 1f else it }
         var executed = 0
 
@@ -189,8 +189,8 @@ class CurvePlayer(
             onPlayFinished(true, msg)
             Result.success(executed)
         } catch (ce: CancellationException) {
-            val endX = config.startX + (config.endX - config.startX) * config.xGain.coerceIn(0.10f, 10.00f)
-            val endY = config.startY + (config.endY - config.startY) * config.yGain.coerceIn(0.10f, 10.00f)
+            val endX = config.startX + (config.endX - config.startX) * config.xGain.coerceIn(0.05f, 50.00f)
+            val endY = config.startY + (config.endY - config.startY) * config.yGain.coerceIn(0.05f, 50.00f)
             runCatching { backend.exec(MotionCommand(MotionEventType.UP, endX, endY, 0L).toShellCommand()) }
             _lastStatus.value = "STOPPED ($executed/${commands.size})"
             onPlayFinished(false, "STOPPED")

@@ -359,14 +359,15 @@ fun SensiScreen(
     val longPressSpec = remember { SENSI_SPECS[2] }
     val a11y = boostState.a11y
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .testTag("sensi_screen"),
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .weight(1f)
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp)),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -775,12 +776,11 @@ fun SensiScreen(
             }
         }
 
-        // Fixed bottom glass action bar: [APPLY ALL] [RESET STOCK]
+        // Sticky glass bottom action bar: [APPLY ALL] [RESET STOCK] (never overlaps scroll content)
         Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
             LiquidGlassCard(
                 cornerRadius = 18.dp,

@@ -42,6 +42,19 @@ class BoostOrchestrator(
             "Touch Explore Off" to "settings put global touch_exploration_enabled 0",
         )
 
+        fun fpsBoostPresetCommands(ffPkg: String): List<Pair<String, String>> = listOf(
+            "Clear Background" to "am kill-all",
+            "Battery Saver Off" to "cmd battery saver false",
+            "Fixed Perf Mode" to "cmd power set-fixed-performance-mode-enabled true",
+            "Active Bucket" to "am set-standby-bucket $ffPkg active",
+            "Ignore Doze" to "cmd deviceidle whitelist +$ffPkg",
+            "Keep Alive" to "cmd appops set $ffPkg RUN_ANY_IN_BACKGROUND allow",
+            "Window Anim 0.5x" to "settings put global window_animation_scale 0.5",
+            "Trans Anim 0.5x" to "settings put global transition_animation_scale 0.5",
+            "Animator 0.5x" to "settings put global animator_duration_scale 0.5",
+            "Touch Explore Off" to "settings put global touch_exploration_enabled 0",
+        )
+
         fun restoreCommands(ffPkg: String): List<Pair<String, String>> = listOf(
             "Reset Keep Alive" to "cmd appops set $ffPkg RUN_ANY_IN_BACKGROUND default",
             "Bucket Working Set" to "am set-standby-bucket $ffPkg working_set",
@@ -59,8 +72,22 @@ class BoostOrchestrator(
         ffPkg: String,
         onStep: (BoostStepLog, List<BoostStepLog>) -> Unit = { _, _ -> },
     ): List<BoostStepLog> = withContext(Dispatchers.IO) {
+        runSequence(gameBoostCommands(ffPkg), onStep)
+    }
+
+    suspend fun runFpsBoostPreset(
+        ffPkg: String,
+        onStep: (BoostStepLog, List<BoostStepLog>) -> Unit = { _, _ -> },
+    ): List<BoostStepLog> = withContext(Dispatchers.IO) {
+        runSequence(fpsBoostPresetCommands(ffPkg), onStep)
+    }
+
+    private suspend fun runSequence(
+        commands: List<Pair<String, String>>,
+        onStep: (BoostStepLog, List<BoostStepLog>) -> Unit,
+    ): List<BoostStepLog> {
         val logs = mutableListOf<BoostStepLog>()
-        for ((label, cmd) in gameBoostCommands(ffPkg)) {
+        for ((label, cmd) in commands) {
             val res = router.exec(cmd, 6_000L)
             val entry = BoostStepLog(
                 label = label,
@@ -72,7 +99,7 @@ class BoostOrchestrator(
             logs += entry
             onStep(entry, logs.toList())
         }
-        logs
+        return logs
     }
 
     suspend fun restoreAll(

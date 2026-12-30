@@ -35,6 +35,7 @@ import dev.tuner.app.ui.components.Panel
 import dev.tuner.app.ui.components.SectionHeader
 import dev.tuner.app.ui.components.TunerButton
 import dev.tuner.app.ui.components.controls.SquareToggle
+import dev.tuner.app.di.AppGraph
 import dev.tuner.app.ui.theme.TunerColors
 import dev.tuner.app.ui.theme.TunerType
 import kotlinx.coroutines.launch
@@ -52,6 +53,7 @@ fun ResolutionSection(
     val scope = rememberCoroutineScope()
     val presets = remember(state.stockWidth, state.stockHeight, state.stockDensity) { manager.presets() }
     var showCustomDialog by remember { mutableStateOf(false) }
+    var fpsAfterText by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(isOnline) {
         if (isOnline) manager.refresh()
@@ -160,13 +162,28 @@ fun ResolutionSection(
                     label = "TEST APPLY (15s)",
                     accent = true,
                     enabled = isOnline && !state.busy,
-                    onClick = { scope.launch { manager.applySelected(armAutoRevert = true) } },
+                    onClick = {
+                        scope.launch {
+                            manager.applySelected(armAutoRevert = true)
+                            val gfx = AppGraph.boostEngine.sampleGfxFps()
+                            fpsAfterText = if (gfx.estimatedFps != null) {
+                                "FPS stats after apply: ${"%.1f".format(gfx.avgFrameMs)} ms · ~${"%.0f".format(gfx.estimatedFps)} FPS"
+                            } else {
+                                "FPS stats after apply: open Free Fire to measure frame time"
+                            }
+                        }
+                    },
                     modifier = Modifier.weight(1f).testTag("res_test_apply_button"),
                 )
                 TunerButton(
                     label = "RESTORE STOCK",
                     enabled = isOnline && !state.busy,
-                    onClick = { scope.launch { manager.restoreStock() } },
+                    onClick = {
+                        scope.launch {
+                            manager.restoreStock()
+                            fpsAfterText = null
+                        }
+                    },
                     modifier = Modifier.weight(1f).testTag("res_restore_stock_button"),
                 )
             }
@@ -176,6 +193,13 @@ fun ResolutionSection(
                     text = msg,
                     style = TunerType.monoSmall,
                     color = if (msg.startsWith("OK")) TunerColors.accent else TunerColors.danger,
+                )
+            }
+            fpsAfterText?.let { fpsLine ->
+                MonoText(
+                    text = fpsLine,
+                    style = TunerType.monoSmall,
+                    color = TunerColors.accent,
                 )
             }
 

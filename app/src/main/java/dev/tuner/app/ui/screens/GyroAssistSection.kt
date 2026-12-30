@@ -122,6 +122,7 @@ fun GyroAssistSection(modifier: Modifier = Modifier) {
             GyroSliderRow(
                 label = "Sensitivity",
                 valueText = "%.2f".format(cfg.sensitivity),
+                hint = "How much the gyro moves your aim.",
                 value = cfg.sensitivity,
                 range = 0.1f..5.0f,
                 defaultValue = 1.0f,
@@ -133,6 +134,7 @@ fun GyroAssistSection(modifier: Modifier = Modifier) {
             GyroSliderRow(
                 label = "Deadzone",
                 valueText = "%.3f".format(cfg.deadzone),
+                hint = "Ignore small movements.",
                 value = cfg.deadzone,
                 range = 0.0f..0.2f,
                 defaultValue = 0.02f,
@@ -144,6 +146,7 @@ fun GyroAssistSection(modifier: Modifier = Modifier) {
             GyroSliderRow(
                 label = "Smoothing",
                 valueText = "%.2f".format(cfg.smoothing),
+                hint = "Smooth movement.",
                 value = cfg.smoothing,
                 range = 0.0f..1.0f,
                 defaultValue = 0.4f,
@@ -155,6 +158,7 @@ fun GyroAssistSection(modifier: Modifier = Modifier) {
             GyroSliderRow(
                 label = "Max Step",
                 valueText = "${cfg.maxStepPx} px",
+                hint = "Move per frame.",
                 value = cfg.maxStepPx.toFloat(),
                 range = 1f..40f,
                 defaultValue = 12f,
@@ -243,6 +247,7 @@ private fun GyroSliderRow(
     defaultValue: Float,
     enabled: Boolean,
     isInteger: Boolean = false,
+    hint: String? = null,
     onValueChange: (Float) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -269,5 +274,12 @@ private fun GyroSliderRow(
             isInteger = isInteger,
             onValueChange = onValueChange,
         )
+        if (!hint.isNullOrBlank()) {
+            MonoText(
+                text = hint,
+                style = TunerType.monoSmall,
+                color = TunerColors.textMuted,
+            )
+        }
     }
 }

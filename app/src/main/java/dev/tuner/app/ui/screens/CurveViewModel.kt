@@ -129,16 +129,16 @@ class CurveViewModel(
         val swipeInit = saved.swipeTuneState ?: GraphTuneState(
             gesture = GestureClass.SWIPE,
             points = saved.swipeCurve?.points ?: CurveModel.defaultPointsFor(CurvePreset.S_CURVE),
-            xGain = saved.swipeXGain.coerceIn(0.10f, 10.00f),
-            yGain = saved.swipeYGain.coerceIn(0.10f, 10.00f),
+            xGain = saved.swipeXGain.coerceIn(0.05f, 50.00f),
+            yGain = saved.swipeYGain.coerceIn(0.05f, 50.00f),
             smoothness = saved.swipeSmoothness.coerceIn(0f, 1f),
             registered = saved.swipeCurve != null,
         )
         val dragInit = saved.dragTuneState ?: GraphTuneState(
             gesture = GestureClass.DRAG,
             points = saved.dragCurve?.points ?: CurveModel.defaultPointsFor(CurvePreset.EASE_OUT),
-            xGain = saved.dragXGain.coerceIn(0.10f, 10.00f),
-            yGain = saved.dragYGain.coerceIn(0.10f, 10.00f),
+            xGain = saved.dragXGain.coerceIn(0.05f, 50.00f),
+            yGain = saved.dragYGain.coerceIn(0.05f, 50.00f),
             smoothness = saved.dragSmoothness.coerceIn(0f, 1f),
             registered = saved.dragCurve != null,
         )
@@ -438,7 +438,7 @@ class CurveViewModel(
     }
 
     fun updateXGain(value: Float) {
-        val clamped = ((value.coerceIn(0.10f, 10.00f) * 100f).roundToInt()) / 100f
+        val clamped = ((value.coerceIn(0.05f, 50.00f) * 100f).roundToInt()) / 100f
         _uiState.update { st ->
             updateActiveState(st.copy(registerStatusMessage = null)) { s ->
                 s.copy(xGain = clamped, registered = false)
@@ -447,7 +447,7 @@ class CurveViewModel(
     }
 
     fun updateYGain(value: Float) {
-        val clamped = ((value.coerceIn(0.10f, 10.00f) * 100f).roundToInt()) / 100f
+        val clamped = ((value.coerceIn(0.05f, 50.00f) * 100f).roundToInt()) / 100f
         _uiState.update { st ->
             updateActiveState(st.copy(registerStatusMessage = null)) { s ->
                 s.copy(yGain = clamped, registered = false)
@@ -478,7 +478,7 @@ class CurveViewModel(
     }
 
     fun updateLimit(value: Float, axis: String? = null) {
-        val clamped = ((value.coerceIn(0.50f, 2.00f) * 20f).roundToInt()) / 20f
+        val clamped = ((value.coerceIn(0.10f, 10.00f) * 20f).roundToInt()) / 20f
         _uiState.update { st ->
             updateActiveState(st.copy(registerStatusMessage = null)) { s ->
                 when (axis) {
@@ -490,9 +490,43 @@ class CurveViewModel(
         }
     }
 
+    fun applyRawValues(
+        xGain: Float,
+        yGain: Float,
+        limit: Float,
+        deadzonePct: Float,
+        samples: Int,
+        stepDelayMs: Int,
+    ) {
+        val cx = ((xGain.coerceIn(0.05f, 50.00f) * 100f).roundToInt()) / 100f
+        val cy = ((yGain.coerceIn(0.05f, 50.00f) * 100f).roundToInt()) / 100f
+        val clim = ((limit.coerceIn(0.10f, 10.00f) * 100f).roundToInt()) / 100f
+        val cdz = ((deadzonePct.coerceIn(0f, 50f) / 100f) * 100f).roundToInt() / 100f
+        val smoothFromSamples = ((samples.coerceIn(6, 48) - 6) / 42f).coerceIn(0f, 1f)
+        val cd = stepDelayMs.coerceIn(1, 100)
+        _uiState.update { st ->
+            updateActiveState(
+                st.copy(
+                    statusMessage = "RAW applied: X ${"%.2f".format(cx)} · Y ${"%.2f".format(cy)} · Max ${"%.2f".format(clim)}x · $samples evt · ${cd}ms",
+                    registerStatusMessage = null,
+                ),
+            ) { s ->
+                s.copy(
+                    xGain = cx,
+                    yGain = cy,
+                    limit = clim,
+                    deadzone = 0f..cdz,
+                    smoothness = smoothFromSamples,
+                    stepDelayMs = cd,
+                    registered = false,
+                )
+            }
+        }
+    }
+
     fun applyXyPreset(xGain: Float, yGain: Float, label: String) {
-        val cx = xGain.coerceIn(0.10f, 10.00f)
-        val cy = yGain.coerceIn(0.10f, 10.00f)
+        val cx = xGain.coerceIn(0.05f, 50.00f)
+        val cy = yGain.coerceIn(0.05f, 50.00f)
         _uiState.update { st ->
             updateActiveState(st.copy(statusMessage = "X/Y preset: $label (tap REGISTER CURVE)", registerStatusMessage = null)) { s ->
                 s.copy(xGain = cx, yGain = cy, registered = false)

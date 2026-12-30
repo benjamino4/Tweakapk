@@ -28,14 +28,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.mutableStateListOf
 import dev.tuner.app.core.boost.BoostEngine
 import dev.tuner.app.core.boost.BoostToggleSpec
+import dev.tuner.app.core.boost.DebloatCatalog
 import dev.tuner.app.core.lock.INPUT_SHAPER_COMPLIANCE_TEXT
 import dev.tuner.app.core.shell.ShellRouter
 import dev.tuner.app.core.shell.ShellTier
 import dev.tuner.app.di.AppGraph
 import dev.tuner.app.ui.components.AutoProfileFreeFireCard
 import dev.tuner.app.ui.components.BenchmarkCard
+import dev.tuner.app.ui.components.BoostRawValuesCard
 import dev.tuner.app.ui.components.GameModeLauncherCard
 import dev.tuner.app.ui.components.MonoText
 import dev.tuner.app.ui.components.SectionHeader
@@ -61,12 +65,19 @@ fun BoostScreen(
     val isOnline = shellTier != ShellTier.EXPORT
 
     var confirmSpec by remember { mutableStateOf<BoostToggleSpec?>(null) }
+    val selectedKillerPkgs = remember {
+        mutableStateListOf(
+            "com.facebook.katana",
+            "com.google.android.apps.maps",
+            "com.google.android.apps.docs",
+        )
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp))
             .testTag("boost_screen"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -250,6 +261,219 @@ fun BoostScreen(
             }
         }
 
+        // B) FPS Boost Preset (one-tap 10 commands)
+        LiquidGlassCard(
+            borderColor = if (state.fpsBoostStatus?.contains("APPLIED") == true) TunerColors.accent.copy(alpha = 0.72f) else TunerColors.line,
+            glow = state.runningFpsBoost || state.fpsBoostStatus?.contains("APPLIED") == true,
+            modifier = Modifier.testTag("boost_fps_preset_card"),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader(
+                    title = "FPS BOOST PRESET (10 STEPS)",
+                    trailing = {
+                        LiquidGlassPill(
+                            active = state.fpsBoostStatus?.contains("APPLIED") == true,
+                            tint = if (state.fpsBoostStatus?.contains("APPLIED") == true) TunerColors.accent else TunerColors.textMuted,
+                            horizontalPadding = 8.dp,
+                            verticalPadding = 3.dp,
+                        ) {
+                            MonoText(
+                                text = if (state.runningFpsBoost) "RUNNING" else "1-TAP",
+                                style = TunerType.monoSmall,
+                                color = if (state.runningFpsBoost || state.fpsBoostStatus?.contains("APPLIED") == true) TunerColors.accent else TunerColors.textMuted,
+                            )
+                        }
+                    },
+                )
+                MonoText(
+                    text = "What this does for Free Fire: clears background apps, disables battery saver, pins Free Fire active, lowers UI animation scales to 0.5x, and turns off touch exploration lag.",
+                    style = TunerType.monoSmall,
+                    color = TunerColors.textMuted,
+                )
+                LiquidGlassButton(
+                    label = if (state.runningFpsBoost) "APPLYING 10 STEPS..." else "APPLY FPS BOOST PRESET",
+                    filledAccent = isOnline && !state.runningFpsBoost,
+                    enabled = isOnline && !state.runningFpsBoost,
+                    minHeight = 52.dp,
+                    onClick = { scope.launch { boostEngine.runFpsBoostPreset() } },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("boost_fps_preset_button"),
+                )
+                state.fpsBoostStatus?.let { msg ->
+                    MonoText(
+                        text = msg,
+                        style = TunerType.label11.copy(fontWeight = FontWeight.Bold),
+                        color = if (msg.contains("OFFLINE") || msg.contains("FAILED")) TunerColors.warn else TunerColors.accent,
+                    )
+                }
+                if (state.fpsBoostSteps.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(TunerColors.bg.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                            .border(1.dp, TunerColors.line.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        state.fpsBoostSteps.forEach { step ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                MonoText(
+                                    text = step.label,
+                                    style = TunerType.monoSmall,
+                                    color = TunerColors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                MonoText(
+                                    text = step.detail,
+                                    style = TunerType.monoSmall,
+                                    color = if (step.ok) TunerColors.accent else TunerColors.danger,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // B2) Background Killer (GMS, Drive, Maps, Facebook, TalkBack)
+        LiquidGlassCard(modifier = Modifier.testTag("boost_bg_killer_card")) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader(title = "BACKGROUND KILLER")
+                MonoText(
+                    text = "What this does for Free Fire: stops heavy apps fighting for RAM on 2GB devices so matches stutter less.",
+                    style = TunerType.monoSmall,
+                    color = TunerColors.textMuted,
+                )
+                DebloatCatalog.HEAVY_FREEZE.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        pair.forEach { entry ->
+                            val selected = entry.packageName in selectedKillerPkgs
+                            LiquidGlassButton(
+                                label = "${if (selected) "✓ " else ""}${entry.label.take(12)}",
+                                accent = selected,
+                                filledAccent = false,
+                                minHeight = 48.dp,
+                                cornerRadius = 12.dp,
+                                onClick = {
+                                    if (selected) selectedKillerPkgs.remove(entry.packageName)
+                                    else selectedKillerPkgs.add(entry.packageName)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+                LiquidGlassButton(
+                    label = if (state.killerBusy) "KILLING..." else "Kill Background Now (${selectedKillerPkgs.size})",
+                    filledAccent = isOnline && !state.killerBusy,
+                    enabled = isOnline && !state.killerBusy,
+                    minHeight = 52.dp,
+                    onClick = { scope.launch { boostEngine.killBackgroundNow(selectedKillerPkgs.toList()) } },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("boost_kill_bg_now_button"),
+                )
+                state.killerStatus?.let { msg ->
+                    MonoText(
+                        text = msg,
+                        style = TunerType.monoSmall,
+                        color = if (msg.startsWith("OK")) TunerColors.accent else TunerColors.warn,
+                    )
+                }
+            }
+        }
+
+        // C) CPU / GPU READOUT
+        LiquidGlassCard(modifier = Modifier.testTag("boost_cpu_gpu_card")) {
+            val perf = state.perf
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader(
+                    title = "CPU / GPU READOUT",
+                    trailing = {
+                        LiquidGlassPill(
+                            active = perf.cpuPercent != null || perf.estimatedFps != null,
+                            tint = if (perf.estimatedFps != null) TunerColors.accent else TunerColors.textMuted,
+                            horizontalPadding = 8.dp,
+                            verticalPadding = 3.dp,
+                        ) {
+                            MonoText(
+                                text = if (state.checkingPerf) "READING" else perf.statusText,
+                                style = TunerType.monoSmall,
+                                color = if (perf.estimatedFps != null) TunerColors.accent else TunerColors.textMuted,
+                            )
+                        }
+                    },
+                )
+                MonoText(
+                    text = "What this does for Free Fire: reads real CPU % (/proc/stat or dumpsys cpuinfo) and frame time (dumpsys gfxinfo) to estimate FPS.",
+                    style = TunerType.monoSmall,
+                    color = TunerColors.textMuted,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(TunerColors.bg.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                            .border(1.dp, TunerColors.line.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                            .padding(10.dp),
+                    ) {
+                        MonoText(text = "CPU LOAD", style = TunerType.monoSmall, color = TunerColors.textMuted)
+                        MonoText(
+                            text = perf.cpuPercent?.let { "${"%.1f".format(it)}%" } ?: "--",
+                            style = TunerType.value14.copy(fontWeight = FontWeight.Bold),
+                            color = TunerColors.accent,
+                        )
+                        MonoText(text = perf.cpuSource, style = TunerType.monoSmall, color = TunerColors.textMuted)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(TunerColors.bg.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                            .border(1.dp, TunerColors.line.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                            .padding(10.dp),
+                    ) {
+                        MonoText(text = "FF FRAME / FPS", style = TunerType.monoSmall, color = TunerColors.textMuted)
+                        MonoText(
+                            text = perf.estimatedFps?.let { "~${"%.0f".format(it)} FPS" } ?: "--",
+                            style = TunerType.value14.copy(fontWeight = FontWeight.Bold),
+                            color = TunerColors.accent,
+                        )
+                        MonoText(
+                            text = perf.avgFrameMs?.let { "${"%.1f".format(it)} ms · jank ${"%.0f".format(perf.jankyPercent ?: 0f)}%" } ?: perf.gfxSource,
+                            style = TunerType.monoSmall,
+                            color = TunerColors.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                LiquidGlassButton(
+                    label = if (state.checkingPerf) "READING..." else "REFRESH CPU / FPS",
+                    accent = true,
+                    enabled = isOnline && !state.checkingPerf,
+                    minHeight = 48.dp,
+                    onClick = { scope.launch { boostEngine.refreshPerfSnapshot() } },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("boost_refresh_perf_button"),
+                )
+            }
+        }
+
         // Section C: Freeze Heavy Background Services (2-column glass grid)
         LiquidGlassCard {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -341,6 +565,14 @@ fun BoostScreen(
         ResolutionSection(
             manager = AppGraph.resolutionManager,
             isOnline = isOnline,
+        )
+
+        // PC-regedit-style Raw System Values
+        BoostRawValuesCard(
+            raw = state.rawSnapshot,
+            checking = state.checkingRaw,
+            isOnline = isOnline,
+            onRefresh = { scope.launch { boostEngine.refreshRawBoostSnapshot() } },
         )
 
         // Verbatim compliance note

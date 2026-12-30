@@ -43,18 +43,26 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.layout.PaddingValues
 import dev.tuner.app.core.curve.CurveModel
 import dev.tuner.app.core.curve.CurvePlayConfig
 import dev.tuner.app.core.curve.CurvePreset
+import dev.tuner.app.core.curve.phaseWord
 import dev.tuner.app.core.lock.INPUT_SHAPER_COMPLIANCE_TEXT
+import dev.tuner.app.ui.components.CurveRawValuesCard
 import dev.tuner.app.ui.components.HairlineDivider
+import dev.tuner.app.ui.components.HeadLevelQuickCard
+import dev.tuner.app.ui.components.MathDetailCard
 import dev.tuner.app.ui.components.MonoText
 import dev.tuner.app.ui.components.Panel
 import dev.tuner.app.ui.components.SectionHeader
 import dev.tuner.app.ui.components.TunerButton
 import dev.tuner.app.ui.components.controls.HairSlider
+import dev.tuner.app.ui.glass.GlassTier
+import dev.tuner.app.ui.glass.LiquidGlassCard
 import dev.tuner.app.ui.glass.LiquidGlassCollapsibleCard
 import dev.tuner.app.ui.glass.LiquidGlassPill
+import dev.tuner.app.ui.glass.LocalGlassTier
 import dev.tuner.app.ui.graph.CurveTestPad
 import dev.tuner.app.ui.graph.InteractiveCurveCanvas
 import dev.tuner.app.ui.graph.PresetThumbnailCard
@@ -63,6 +71,7 @@ import dev.tuner.app.ui.theme.LocalLowRamMode
 import dev.tuner.app.ui.theme.TunerColors
 import dev.tuner.app.ui.theme.TunerType
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private data class XyRatioPreset(
     val label: String,
@@ -115,15 +124,22 @@ fun CurveScreen(
     var showCustomDpiDialog by remember { mutableStateOf(false) }
     var customDpiText by remember { mutableStateOf("420") }
 
+    val glassTier = LocalGlassTier.current
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Transparent)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag("screen_curve"),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp)),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
         // Feedback strip
         (ui.errorMessage ?: ui.statusMessage)?.let { msg ->
             val isErr = ui.errorMessage != null
@@ -390,8 +406,13 @@ fun CurveScreen(
                 // 4. Phase sliders row under graph: START / MID / END (0.50..2.00)
                 HairlineDivider(color = TunerColors.line.copy(alpha = 0.55f))
                 MonoText(
-                    text = "PHASE STEEPNESS (bends only that zone)",
-                    style = TunerType.label11.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                    text = "Start: ${phaseWord(activeState.phases.start)} · Middle: ${phaseWord(activeState.phases.mid)} · End: ${phaseWord(activeState.phases.end)}",
+                    style = TunerType.label11.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                    color = TunerColors.accent,
+                )
+                MonoText(
+                    text = "How strong the pull is at the beginning, middle, and end of the drag.",
+                    style = TunerType.monoSmall.copy(fontSize = 10.sp),
                     color = TunerColors.textMuted,
                 )
                 Row(
@@ -399,21 +420,21 @@ fun CurveScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     PhaseSliderColumn(
-                        label = "START",
+                        label = "START · ${phaseWord(activeState.phases.start).uppercase()}",
                         value = activeState.phases.start,
                         color = TunerColors.accent,
                         onValueChange = viewModel::updatePhaseStart,
                         modifier = Modifier.weight(1f).testTag("curve_phase_start"),
                     )
                     PhaseSliderColumn(
-                        label = "MID",
+                        label = "MID · ${phaseWord(activeState.phases.mid).uppercase()}",
                         value = activeState.phases.mid,
                         color = TunerColors.textPrimary,
                         onValueChange = viewModel::updatePhaseMid,
                         modifier = Modifier.weight(1f).testTag("curve_phase_mid"),
                     )
                     PhaseSliderColumn(
-                        label = "END",
+                        label = "END · ${phaseWord(activeState.phases.end).uppercase()}",
                         value = activeState.phases.end,
                         color = Color(0xFF4BA3FF),
                         onValueChange = viewModel::updatePhaseEnd,
@@ -421,23 +442,25 @@ fun CurveScreen(
                     )
                 }
 
-                // 5. X/Y Gain + Y/X ratio + Smoothness
+                // 5. X/Y Gain (0.05..50.00) + Y/X ratio + Deadzone (%) + Max Pull (x) + Smoothness
                 HairlineDivider(color = TunerColors.line.copy(alpha = 0.55f))
                 LabeledSliderRow(
-                    label = "X Gain",
-                    valueText = "${"%.2f".format(activeState.xGain)}",
+                    label = "X Gain (left / right)",
+                    valueText = "${"%.2f".format(activeState.xGain)}x",
                     value = activeState.xGain,
-                    range = 0.10f..10.00f,
+                    range = 0.05f..50.00f,
                     defaultValue = 1.00f,
+                    hint = "How far left/right the drag goes (0.05..50.00).",
                     onValueChange = viewModel::updateXGain,
                     modifier = Modifier.testTag("curve_x_gain_slider"),
                 )
                 LabeledSliderRow(
-                    label = "Y Gain",
-                    valueText = "${"%.2f".format(activeState.yGain)}",
+                    label = "Y Gain (up / down)",
+                    valueText = "${"%.2f".format(activeState.yGain)}x",
                     value = activeState.yGain,
-                    range = 0.10f..10.00f,
+                    range = 0.05f..50.00f,
                     defaultValue = 1.00f,
+                    hint = "How far up/down the drag goes (0.05..50.00).",
                     onValueChange = viewModel::updateYGain,
                     modifier = Modifier.testTag("curve_y_gain_slider"),
                 )
@@ -451,7 +474,7 @@ fun CurveScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    MonoText(text = "Y/X Ratio", style = TunerType.monoSmall, color = TunerColors.textMuted)
+                    MonoText(text = "Y/X Ratio (auto)", style = TunerType.monoSmall, color = TunerColors.textMuted)
                     MonoText(
                         text = "Y/X = ${"%.2f".format(activeState.yxRatio)}",
                         style = TunerType.value13.copy(fontWeight = FontWeight.Bold),
@@ -459,11 +482,32 @@ fun CurveScreen(
                     )
                 }
                 LabeledSliderRow(
+                    label = "Deadzone (%)",
+                    valueText = "${(activeState.deadzone.endInclusive * 100f).roundToInt()}%",
+                    value = activeState.deadzone.endInclusive,
+                    range = 0f..0.50f,
+                    defaultValue = 0.05f,
+                    hint = "How far you must move before drag starts. 5% = tiny delay to avoid accidental taps.",
+                    onValueChange = { viewModel.updateDeadzoneEnd(it) },
+                    modifier = Modifier.testTag("curve_deadzone_slider"),
+                )
+                LabeledSliderRow(
+                    label = "Max Pull (x)",
+                    valueText = "${"%.2f".format(activeState.limit)}x",
+                    value = activeState.limit,
+                    range = 0.10f..10.00f,
+                    defaultValue = 1.50f,
+                    hint = "Caps the output distance so the drag never overshoots the head (0.10..10.00x).",
+                    onValueChange = { viewModel.updateLimit(it) },
+                    modifier = Modifier.testTag("curve_limit_slider"),
+                )
+                LabeledSliderRow(
                     label = "Smoothness",
-                    valueText = "${"%.2f".format(activeState.smoothness)} (${activeState.sampleCount()} evt)",
+                    valueText = "${(activeState.smoothness * 100f).roundToInt()}% (${activeState.sampleCount()} evt)",
                     value = activeState.smoothness,
                     range = 0f..1f,
                     defaultValue = 0.65f,
+                    hint = "How many touch samples are sent; higher = smoother.",
                     onValueChange = viewModel::updateSmoothness,
                     modifier = Modifier.testTag("curve_smoothness_slider"),
                 )
@@ -626,48 +670,10 @@ fun CurveScreen(
                     accentColor = activeAccent,
                 )
 
-                // 8. Action row: [ REGISTER CURVE ] [ TEST SWIPE ] [ TEST DRAG ]
-                HairlineDivider(color = TunerColors.line.copy(alpha = 0.55f))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    CurveActionTile(
-                        label = if (isRegistered) "REGISTERED" else "REGISTER\nCURVE",
-                        accent = true,
-                        filled = isRegistered,
-                        enabled = true,
-                        onClick = viewModel::registerCurve,
-                        modifier = Modifier
-                            .weight(1.08f)
-                            .testTag("curve_xy_save_button"),
-                    )
-                    CurveActionTile(
-                        label = if (ui.testingSwipe) "SEND..." else "TEST\nSWIPE",
-                        accent = true,
-                        filled = false,
-                        enabled = !ui.testingSwipe,
-                        onClick = viewModel::testSwipe,
-                        modifier = Modifier
-                            .weight(0.96f)
-                            .testTag("curve_test_swipe_button"),
-                    )
-                    CurveActionTile(
-                        label = if (ui.testingSwipe) "SEND..." else "TEST\nDRAG",
-                        accent = true,
-                        filled = false,
-                        enabled = !ui.testingSwipe,
-                        onClick = viewModel::testDrag,
-                        modifier = Modifier
-                            .weight(0.96f)
-                            .testTag("curve_test_drag_button"),
-                    )
-                }
-
-                // Registration status box
+                // Registration status box (plain English)
                 val regLine = ui.registerStatusMessage
                     ?: if (isRegistered) activeState.formatRegisteredStatus()
-                    else "CUSTOM (unregistered) · ${sortedPoints.size} pts · X ${"%.2f".format(activeState.xGain)} · Y ${"%.2f".format(activeState.yGain)} · Y/X ${"%.2f".format(activeState.yxRatio)} · smooth ${"%.2f".format(activeState.smoothness)} · phases ${activeState.phases.formatCompact()} · dz ${"%.2f".format(activeState.deadzone.endInclusive)} · lim ${"%.2f".format(activeState.limit)}"
+                    else activeState.formatUnregisteredStatus()
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -943,6 +949,16 @@ fun CurveScreen(
             )
         }
 
+        // Math Detail + PC-regedit-style Raw Values + Head-Level Lock
+        MathDetailCard(state = activeState)
+        CurveRawValuesCard(
+            state = activeState,
+            onApplyRaw = { xg, yg, lim, dzPct, samp, delayMs ->
+                viewModel.applyRawValues(xg, yg, lim, dzPct, samp, delayMs)
+            },
+        )
+        HeadLevelQuickCard()
+
         Panel(
             borderColor = TunerColors.line,
             modifier = Modifier.testTag("curve_compliance_panel"),
@@ -954,6 +970,58 @@ fun CurveScreen(
             )
         }
         Spacer(modifier = Modifier.height(8.dp))
+    }
+
+    // Sticky glass bottom action bar: [ REGISTER CURVE ] [ TEST SWIPE ] [ TEST DRAG ]
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        LiquidGlassCard(
+            cornerRadius = 18.dp,
+            contentPadding = 10.dp,
+            backgroundColor = if (glassTier == GlassTier.OFF) TunerColors.surfaceSolid else TunerColors.glassBottom.copy(alpha = 0.90f),
+            glow = true,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CurveActionTile(
+                    label = if (isRegistered) "REGISTERED" else "REGISTER\nCURVE",
+                    accent = true,
+                    filled = isRegistered,
+                    enabled = true,
+                    onClick = viewModel::registerCurve,
+                    modifier = Modifier
+                        .weight(1.08f)
+                        .testTag("curve_xy_save_button"),
+                )
+                CurveActionTile(
+                    label = if (ui.testingSwipe) "SEND..." else "TEST\nSWIPE",
+                    accent = true,
+                    filled = false,
+                    enabled = !ui.testingSwipe,
+                    onClick = viewModel::testSwipe,
+                    modifier = Modifier
+                        .weight(0.96f)
+                        .testTag("curve_test_swipe_button"),
+                )
+                CurveActionTile(
+                    label = if (ui.testingSwipe) "SEND..." else "TEST\nDRAG",
+                    accent = true,
+                    filled = false,
+                    enabled = !ui.testingSwipe,
+                    onClick = viewModel::testDrag,
+                    modifier = Modifier
+                        .weight(0.96f)
+                        .testTag("curve_test_drag_button"),
+                )
+            }
+        }
+    }
     }
 
     if (showCustomDpiDialog) {
@@ -1063,6 +1131,7 @@ private fun LabeledSliderRow(
     defaultValue: Float,
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    hint: String? = null,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
@@ -1073,11 +1142,18 @@ private fun LabeledSliderRow(
             MonoText(text = valueText, style = TunerType.label11, color = TunerColors.accent)
         }
         HairSlider(
-            value = value,
+            value = value.coerceIn(range.start, range.endInclusive),
             range = range,
             defaultValue = defaultValue,
             onValueChange = onValueChange,
         )
+        if (!hint.isNullOrBlank()) {
+            MonoText(
+                text = hint,
+                style = TunerType.monoSmall.copy(fontSize = 10.sp),
+                color = TunerColors.textMuted,
+            )
+        }
     }
 }
 

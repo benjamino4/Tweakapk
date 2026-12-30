@@ -47,10 +47,10 @@ object DebloatCatalog {
         ),
         DebloatEntry(
             packageName = "com.google.android.apps.docs",
-            label = "Google Docs",
+            label = "Google Drive / Docs",
             ramHint = "~40–80 MB RAM",
             ffEffect = "Stops background Drive/Docs sync during matches.",
-            warning = "Docs sync pauses until re-enabled.",
+            warning = "Drive/Docs sync pauses until re-enabled.",
         ),
         DebloatEntry(
             packageName = "com.google.android.apps.maps",
@@ -58,6 +58,13 @@ object DebloatCatalog {
             ramHint = "~60–110 MB RAM",
             ffEffect = "Stops background location indexing and cache workers.",
             warning = "Maps navigation paused until re-enabled.",
+        ),
+        DebloatEntry(
+            packageName = "com.facebook.katana",
+            label = "Facebook",
+            ramHint = "~120–220 MB RAM",
+            ffEffect = "Stops heavy Meta background feed & prefetch jobs.",
+            warning = "Notifications pause until re-enabled or RESTORE ALL.",
         ),
         DebloatEntry(
             packageName = "com.google.android.marvin.talkback",

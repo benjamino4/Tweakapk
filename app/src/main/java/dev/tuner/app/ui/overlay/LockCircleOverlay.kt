@@ -108,7 +108,12 @@ class LockCircleOverlay : Service() {
                 return START_NOT_STICKY
             }
             ACTION_SET_EDIT_MODE -> {
-                setEditMode(intent.getBooleanExtra(EXTRA_EDIT_MODE, false))
+                setEditMode(intent.getBooleanExtra(EXTRA_EDIT_MODE, true))
+            }
+            else -> {
+                if (intent?.hasExtra(EXTRA_EDIT_MODE) == true) {
+                    setEditMode(intent.getBooleanExtra(EXTRA_EDIT_MODE, false))
+                }
             }
         }
         resetIdleTimer()
@@ -209,7 +214,7 @@ class LockCircleOverlay : Service() {
         }
 
         val chip = TextView(this).apply {
-            setTextColor(Color.parseColor("#C6F24E"))
+            setTextColor(Color.parseColor("#00FF9C"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = android.graphics.Typeface.MONOSPACE
             gravity = Gravity.CENTER
@@ -254,8 +259,8 @@ class LockCircleOverlay : Service() {
         return Button(this).apply {
             this.text = text
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-            setTextColor(if (accent) Color.parseColor("#0B0C0E") else Color.parseColor("#E6E8EC"))
-            setBackgroundColor(if (accent) Color.parseColor("#C6F24E") else Color.parseColor("#1A1D23"))
+            setTextColor(if (accent) Color.parseColor("#07080A") else Color.parseColor("#E6E8EC"))
+            setBackgroundColor(if (accent) Color.parseColor("#00FF9C") else Color.parseColor("#12161C"))
             setPadding(18, 8, 18, 8)
             minWidth = 0
             minimumWidth = 0
@@ -290,16 +295,16 @@ class LockCircleOverlay : Service() {
 
     private inner class CircleCanvasView(ctx: Context) : View(ctx) {
         private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#14C6F24E") // 8% accent fill
+            color = Color.parseColor("#1400FF9C") // 8% neon accent fill
             style = Paint.Style.FILL
         }
         private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#C6F24E")
+            color = Color.parseColor("#00FF9C")
             style = Paint.Style.STROKE
             strokeWidth = 4f
         }
         private val innerRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#66C6F24E")
+            color = Color.parseColor("#6600FF9C")
             style = Paint.Style.STROKE
             strokeWidth = 2f
         }
@@ -351,7 +356,7 @@ class LockCircleOverlay : Service() {
             strokePaint.color = if (AppGraph.headLevelExecutor.lockedActive.value) {
                 Color.parseColor("#F2A93B")
             } else {
-                Color.parseColor("#C6F24E")
+                Color.parseColor("#00FF9C")
             }
             canvas.drawCircle(cx, cy, rPx, fillPaint)
             canvas.drawCircle(cx, cy, rPx, strokePaint)

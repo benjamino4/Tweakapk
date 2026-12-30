@@ -103,7 +103,7 @@ fun LiquidGlassTheme(
 fun LiquidGlassCard(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 16.dp,
-    contentPadding: Dp = 12.dp,
+    contentPadding: Dp = 16.dp,
     backgroundColor: Color = TunerColors.surface,
     borderColor: Color = TunerColors.line,
     glow: Boolean = false,

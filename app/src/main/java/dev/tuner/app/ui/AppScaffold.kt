@@ -491,33 +491,33 @@ private fun TerminalHeader(
             .removePrefix("FF ")
             .trim()
             .ifBlank { "freefireth" }
-            .take(12)
+            .take(10)
     }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .height(44.dp)
             .then(bgModifier)
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 2.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         MonoText(
             text = "TUNER://v3",
             style = TunerType.label11.copy(
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.08.sp,
+                letterSpacing = 0.04.sp,
             ),
             color = TunerColors.accent,
             maxLines = 1,
         )
 
-        // [ADB ●] glass pill
+        // [ADB ●] compact dot + label button (min 44dp row touch height)
         Box(
             modifier = Modifier
-                .heightIn(min = 48.dp)
+                .height(44.dp)
                 .clickable(
                     role = Role.Button,
                     interactionSource = remember { MutableInteractionSource() },
@@ -535,42 +535,30 @@ private fun TerminalHeader(
             )
         }
 
-        // Active shell tier glass pill
+        // [FF: freefireth] compact pill
         LiquidGlassPill(
             active = isOnline,
-            tint = if (isOnline) TunerColors.accent else TunerColors.warn,
-            horizontalPadding = 8.dp,
-            verticalPadding = 4.dp,
-            modifier = Modifier.testTag("topbar_tier_badge"),
+            tint = if (isOnline) TunerColors.accent else TunerColors.line,
+            horizontalPadding = 7.dp,
+            verticalPadding = 3.dp,
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .testTag("topbar_ff_badge"),
         ) {
             MonoText(
-                text = activeTier.name,
-                style = TunerType.monoSmall,
-                color = if (isOnline) TunerColors.accent else TunerColors.warn,
-                maxLines = 1,
-            )
-        }
-
-        // [FF: freefireth] glass pill
-        LiquidGlassPill(
-            active = false,
-            horizontalPadding = 8.dp,
-            verticalPadding = 4.dp,
-            modifier = Modifier.testTag("topbar_ff_badge"),
-        ) {
-            MonoText(
-                text = "FF:$cleanFf",
-                style = TunerType.monoSmall,
+                text = cleanFf,
+                style = TunerType.monoSmall.copy(fontSize = 10.sp),
                 color = TunerColors.textPrimary,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
 
-        // [dirty: N] glass pill -> tap to restore when dirty > 0
+        // [dirty: N] tap to restore when dirty > 0
         val hasDirty = status.dirtyKeyCount > 0
         Box(
             modifier = Modifier
-                .heightIn(min = 48.dp)
+                .height(44.dp)
                 .clickable(
                     enabled = hasDirty,
                     role = Role.Button,
@@ -582,12 +570,12 @@ private fun TerminalHeader(
             LiquidGlassPill(
                 active = hasDirty,
                 tint = if (hasDirty) TunerColors.warn else TunerColors.line,
-                horizontalPadding = 8.dp,
-                verticalPadding = 4.dp,
+                horizontalPadding = 7.dp,
+                verticalPadding = 3.dp,
             ) {
                 MonoText(
-                    text = "dirty:${status.dirtyKeyCount}",
-                    style = TunerType.monoSmall,
+                    text = "d:${status.dirtyKeyCount}",
+                    style = TunerType.monoSmall.copy(fontSize = 10.sp),
                     color = if (hasDirty) TunerColors.warn else TunerColors.textMuted,
                     maxLines = 1,
                 )
@@ -607,16 +595,16 @@ private fun TopTabBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(if (lowRam) TunerColors.surfaceSolid else Color.Transparent)
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
             .testTag("top_tab_bar"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         destinations.forEach { dest ->
             val selected = dest.route == activeDestination.route
             Box(
                 modifier = Modifier
+                    .weight(1f)
                     .heightIn(min = 48.dp)
                     .clickable(
                         role = Role.Tab,
@@ -631,26 +619,31 @@ private fun TopTabBar(
                 LiquidGlassPill(
                     active = selected,
                     tint = TunerColors.accent,
-                    cornerRadius = 14.dp,
-                    horizontalPadding = 16.dp,
-                    verticalPadding = 10.dp,
+                    cornerRadius = 12.dp,
+                    horizontalPadding = 6.dp,
+                    verticalPadding = 9.dp,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    MonoText(
-                        text = dest.shortLabel,
-                        style = TunerType.label11.copy(
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            letterSpacing = 0.08.sp,
-                        ),
-                        color = if (selected) TunerColors.accent else TunerColors.textMuted,
-                        maxLines = 1,
-                    )
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        MonoText(
+                            text = dest.shortLabel,
+                            style = TunerType.label11.copy(
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                letterSpacing = 0.04.sp,
+                            ),
+                            color = if (selected) TunerColors.accent else TunerColors.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 if (selected) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 2.dp)
-                            .width(36.dp)
+                            .width(28.dp)
                             .height(2.5.dp)
                             .background(TunerColors.accent, RoundedCornerShape(50)),
                     )
@@ -667,34 +660,25 @@ private fun ShizukuOfflineBanner(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .heightIn(min = 48.dp)
-            .background(TunerColors.warn.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-            .border(1.dp, TunerColors.warn.copy(alpha = 0.72f), RoundedCornerShape(14.dp))
+            .height(28.dp)
+            .background(TunerColors.warn.copy(alpha = 0.14f))
             .clickable(
                 role = Role.Button,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(color = TunerColors.warn.copy(alpha = 0.25f)),
                 onClick = onTapUnlock,
             )
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = 12.dp)
             .testTag("backend_offline_banner"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.Center,
     ) {
         MonoText(
             text = "SHIZUKU OFFLINE — tap to unlock",
-            style = TunerType.label11,
+            style = TunerType.monoSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
             color = TunerColors.warn,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        MonoText(
-            text = "UNLOCK ›",
-            style = TunerType.monoSmall.copy(fontWeight = FontWeight.Bold),
-            color = TunerColors.warn,
-            maxLines = 1,
         )
     }
 }

@@ -78,7 +78,7 @@ fun GameModeLauncherCard(
                 },
             )
             MonoText(
-                text = "Runs Game Boost, optional Auto Profile, resolves launcher activity, and starts $ffPackage.",
+                text = "What this does for Free Fire: boosts RAM & priority, applies your Auto Profile, and launches $ffPackage in one tap.",
                 style = TunerType.monoSmall,
                 color = TunerColors.textMuted,
             )
@@ -382,7 +382,7 @@ fun ThermalGuardCard(
                 },
             )
             MonoText(
-                text = "Reads dumpsys battery & thermalservice. Auto cool-down turns off Fixed Perf Mode, Boost UI 0.5x, and resets DPI/resolution on HOT.",
+                text = "What this does for Free Fire: watches phone heat (42/46°C) so your screen stays smooth instead of throttling. Auto cool-down turns off Fixed Perf Mode, Boost UI 0.5x, and resets DPI on HOT.",
                 style = TunerType.monoSmall,
                 color = TunerColors.textMuted,
             )
@@ -489,7 +489,7 @@ fun BenchmarkCard(
                 },
             )
             MonoText(
-                text = "Runs 10 real input motionevent calls via ShellRouter and reads Free Fire gfxinfo framestats if available.",
+                text = "What this does for Free Fire: sends 10 real test touch events and checks frame timing before/after your tweaks.",
                 style = TunerType.monoSmall,
                 color = TunerColors.textMuted,
             )

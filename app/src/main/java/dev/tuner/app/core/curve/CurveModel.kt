@@ -119,15 +119,15 @@ data class CurveModel(
      * Evaluates the shaped response at input [t] with:
      * - [deadzone]: returns strictly 0f when t <= deadzone.endInclusive
      * - [phases]: per-zone steepness multipliers (START 0..0.2, MID 0.2..0.8, END 0.8..1.0)
-     * - [gain]: multiplier before limit clamp
-     * - [limit]: output clamp after gain (0.5..2.0)
+     * - [gain]: multiplier before limit clamp (0.05..50.00)
+     * - [limit]: output clamp after gain (0.10..10.00)
      */
     fun evaluate(
         t: Float,
         phases: CurvePhase,
         deadzone: ClosedFloatingPointRange<Float> = 0f..0f,
         gain: Float = 1.0f,
-        limit: Float = 2.0f,
+        limit: Float = 1.5f,
     ): Float {
         val ct = t.coerceIn(0f, 1f)
         val dzEnd = deadzone.endInclusive.coerceIn(0f, 0.50f)
@@ -138,8 +138,8 @@ data class CurveModel(
             ct
         }
         val phased = evaluateWithPhases(remapped, phases.clamped())
-        val gained = phased * gain.coerceIn(0.10f, 10.00f)
-        val lim = limit.coerceIn(0.50f, 2.00f)
+        val gained = phased * gain.coerceIn(0.05f, 50.00f)
+        val lim = limit.coerceIn(0.10f, 10.00f)
         return gained.coerceIn(0f, lim)
     }
 
