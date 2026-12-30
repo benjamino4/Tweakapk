@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tuner.app.core.profile.TunerProfile
+import dev.tuner.app.di.AppGraph
+import dev.tuner.app.ui.components.GameProfilesAndExportSection
 import dev.tuner.app.ui.components.HairlineDivider
 import dev.tuner.app.ui.components.MonoText
 import dev.tuner.app.ui.components.Panel
@@ -60,10 +62,9 @@ fun ProfilesScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(TunerColors.bg)
-            .padding(12.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag("screen_profiles"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         SectionHeader(
             title = "PROFILES // JSON & GAME BINDING",
@@ -100,35 +101,48 @@ fun ProfilesScreen(
             )
         }
 
-        if (profiles.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Panel(
-                    backgroundColor = TunerColors.surface,
-                    borderColor = TunerColors.line,
-                    contentPadding = 16.dp,
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MonoText(text = "NO_PROFILES", style = TunerType.label11, color = TunerColors.warn)
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(key = "game_profiles_bundle_section") {
+                GameProfilesAndExportSection(
+                    store = AppGraph.gameProfileStore,
+                    exporter = AppGraph.profileExporter,
+                )
+            }
+            item(key = "key_snapshots_header") {
+                SectionHeader(
+                    title = "KEY SNAPSHOTS",
+                    trailing = {
                         MonoText(
-                            text = "Modify keys in TUNER or EXPLORER, then tap SAVE DIRTY to snapshot a reusable profile.",
+                            text = "${profiles.size} SAVED",
                             style = TunerType.monoSmall,
                             color = TunerColors.textMuted,
                         )
+                    },
+                )
+            }
+            if (profiles.isEmpty()) {
+                item(key = "empty_key_snapshots") {
+                    Panel(
+                        backgroundColor = TunerColors.surface,
+                        borderColor = TunerColors.line,
+                        contentPadding = 16.dp,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MonoText(text = "NO_PROFILES", style = TunerType.label11, color = TunerColors.warn)
+                            MonoText(
+                                text = "Modify keys in SENSI or EXPLORER, then tap SAVE DIRTY to snapshot a reusable profile.",
+                                style = TunerType.monoSmall,
+                                color = TunerColors.textMuted,
+                            )
+                        }
                     }
                 }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            } else {
                 items(profiles, key = { it.id }) { profile ->
                     ProfileCard(
                         profile = profile,
@@ -143,12 +157,6 @@ fun ProfilesScreen(
                 }
             }
         }
-
-        MonoText(
-            text = "NOTE: Foreground auto-apply watcher arrives in Phase 7.",
-            style = TunerType.monoSmall,
-            color = TunerColors.textMuted,
-        )
     }
 
     if (ui.showSaveDialog) {

@@ -24,6 +24,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import com.example.R
+import dev.tuner.app.core.compat.ForegroundServiceCompat
 import dev.tuner.app.core.telemetry.Sample
 import dev.tuner.app.core.telemetry.TelemetrySourceIds
 import dev.tuner.app.di.AppGraph
@@ -109,13 +110,11 @@ class OverlayGraphService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
             .build()
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            } else {
-                startForeground(NOTIF_ID, notif)
-            }
-        }
+        ForegroundServiceCompat.startForegroundCompat(
+            service = this,
+            notificationId = NOTIF_ID,
+            notification = notif,
+        )
     }
 
     private fun attachOverlay() {

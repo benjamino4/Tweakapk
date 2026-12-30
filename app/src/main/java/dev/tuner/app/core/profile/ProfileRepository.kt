@@ -18,6 +18,14 @@ data class AxisGainProfile(
     val swipeYGain: Float = 1.0f,
     val dragXGain: Float = 1.0f,
     val dragYGain: Float = 1.0f,
+    val swipeSmoothness: Float = 0.65f,
+    val dragSmoothness: Float = 0.65f,
+    val swipeCurve: dev.tuner.app.core.curve.CurveModel? = null,
+    val dragCurve: dev.tuner.app.core.curve.CurveModel? = null,
+    val swipeTuneState: dev.tuner.app.core.curve.GraphTuneState? = null,
+    val dragTuneState: dev.tuner.app.core.curve.GraphTuneState? = null,
+    val previousSwipePoints: List<dev.tuner.app.core.curve.CurvePoint>? = null,
+    val previousDragPoints: List<dev.tuner.app.core.curve.CurvePoint>? = null,
 )
 
 @Serializable

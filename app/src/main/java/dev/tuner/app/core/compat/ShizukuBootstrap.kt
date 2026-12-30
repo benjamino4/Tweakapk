@@ -19,8 +19,8 @@ sealed interface BootstrapStep {
 
     data class PcCommand(
         val command: String = PC_ADB_COMMAND,
-        override val title: String = "PC ADB COMMAND (ANDROID 10 / NON-ROOT)",
-        override val description: String = "Android 10 (non-root): run this once on PC with USB debugging. After reboot, run it again (one command). Android 11+: Wireless Debugging pairing instead.",
+        override val title: String = "PC ADB COMMAND (ANDROID 7–10)",
+        override val description: String = "Android 7–10: run this once on PC with USB debugging. After reboot, run it again (one command). Android 11+: Wireless Debugging pairing instead.",
     ) : BootstrapStep {
         override val id: String = "PC_COMMAND"
         override val copyCommand: String = command

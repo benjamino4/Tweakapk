@@ -3,6 +3,7 @@ package dev.tuner.app.ui
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -75,6 +76,7 @@ import dev.tuner.app.ui.components.Panel
 import dev.tuner.app.ui.components.SectionHeader
 import dev.tuner.app.ui.components.StatusBadge
 import dev.tuner.app.ui.components.TunerButton
+import dev.tuner.app.ui.glass.LiquidGlassPill
 import dev.tuner.app.ui.screens.AuditLogScreen
 import dev.tuner.app.ui.screens.BoostScreen
 import dev.tuner.app.ui.screens.BootstrapScreen
@@ -92,6 +94,7 @@ import dev.tuner.app.ui.screens.SettingsScreen
 import dev.tuner.app.ui.screens.ShaperScreen
 import dev.tuner.app.ui.screens.ShellScreen
 import dev.tuner.app.ui.screens.ShellViewModel
+import dev.tuner.app.ui.screens.SplashScreen
 import dev.tuner.app.ui.screens.TelemetryScreen
 import dev.tuner.app.ui.screens.WizardScreen
 import dev.tuner.app.ui.theme.LocalLowRamMode
@@ -117,6 +120,8 @@ fun AppScaffold(modifier: Modifier = Modifier) {
     val lowRam = LocalLowRamMode.current
 
     var showResetConfirm by remember { mutableStateOf(false) }
+    val warmResumeSplash = remember { AppGraph.coldStartSplashShown }
+    var showSplash by remember { mutableStateOf(true) }
 
     // Register Shizuku binder/permission listeners once
     DisposableEffect(shellRouter) {
@@ -124,12 +129,13 @@ fun AppScaffold(modifier: Modifier = Modifier) {
         onDispose { shellRouter.unbindLifecycle() }
     }
 
-    // Re-probe Shizuku live state, capabilities, boost states, and foreground watcher on every resume
+    // Re-probe Shizuku live state, capabilities, boost states, thermal, and foreground watcher on every resume
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         scope.launch {
             shellRouter.reprobe()
             AppGraph.unlockManager.probe()
             AppGraph.boostEngine.refreshAllStates()
+            AppGraph.thermalGuard.refresh()
         }
         AppGraph.refreshCapabilities()
         AppGraph.foregroundWatcher.syncFallbackPolling()
@@ -162,18 +168,20 @@ fun AppScaffold(modifier: Modifier = Modifier) {
         } ?: tunerDestinations.first()
     }
 
+    Box(modifier = modifier.fillMaxSize()) {
     Column(
         modifier = dev.tuner.app.core.compat.EdgeToEdgeCompat.applyInsets(
-            modifier
+            Modifier
                 .fillMaxSize()
                 .background(TunerColors.bg)
                 .tunerDotGridBackground(),
         ),
     ) {
-        // 1. Compact terminal header: TUNER://v2 [ADB ●] [FF: freefireth] [dirty: 0]
+        // 1. Compact terminal header: TUNER://v3 [ADB ●] [SHIZUKU] [FF: freefireth] [dirty: 0]
         TerminalHeader(
             status = systemStatus,
             isOnline = isOnline,
+            activeTier = activeShellTier,
             ffLabel = boostState.shortFfLabel,
             onOpenBootstrap = {
                 if (!onBootstrap) {
@@ -272,9 +280,20 @@ fun AppScaffold(modifier: Modifier = Modifier) {
                                 telemetryCollector = AppGraph.telemetryCollector,
                                 curvePlayer = AppGraph.curvePlayer,
                                 profileRepository = AppGraph.profileRepository,
+                                graphTuneStore = AppGraph.graphTuneStore,
+                                auditLogRepository = AppGraph.auditLogRepository,
                                 shaperParamsProvider = { AppGraph.shaperParams.value },
                                 onShaperParamsChanged = { AppGraph.updateShaperParams(it) },
                                 autoRevertGuard = AppGraph.autoRevertGuard,
+                                onTerminalLog = { cmd, out ->
+                                    AppGraph.updateSystemStatus {
+                                        it.copy(
+                                            lastCommand = cmd,
+                                            lastCommandOutput = out,
+                                            lastCommandStatus = out,
+                                        )
+                                    }
+                                },
                             ) as T
                         }
                     },
@@ -397,6 +416,26 @@ fun AppScaffold(modifier: Modifier = Modifier) {
             onDismiss = { showResetConfirm = false },
         )
     }
+
+    AnimatedVisibility(
+        visible = showSplash,
+        enter = fadeIn(animationSpec = tween(durationMillis = 0)),
+        exit = fadeOut(animationSpec = tween(durationMillis = if (lowRam) 0 else 220)),
+    ) {
+        SplashScreen(
+            shizukuOnline = isOnline,
+            warmResumeOnly = warmResumeSplash,
+            onFinished = {
+                val wasColdStart = !AppGraph.coldStartSplashShown
+                AppGraph.coldStartSplashShown = true
+                showSplash = false
+                if (wasColdStart && !isOnline && !shellRouter.routerState.value.isUnlocked) {
+                    navController.navigate(TunerRoute.Bootstrap) { launchSingleTop = true }
+                }
+            },
+        )
+    }
+    }
 }
 
 private fun startCurvePlaybackSafe(context: Context, curve: CurveModel, config: CurvePlayConfig) {
@@ -427,6 +466,7 @@ private fun stopCurvePlaybackSafe(context: Context) {
 private fun TerminalHeader(
     status: SystemStatusState,
     isOnline: Boolean,
+    activeTier: ShellTier,
     ffLabel: String,
     onOpenBootstrap: () -> Unit,
     onResetClick: () -> Unit,
@@ -437,7 +477,10 @@ private fun TerminalHeader(
     } else {
         Modifier.background(
             Brush.verticalGradient(
-                listOf(TunerColors.surfaceRaised, TunerColors.surfaceBottom),
+                listOf(
+                    TunerColors.glassTop.copy(alpha = 0.72f),
+                    TunerColors.glassBottom.copy(alpha = 0.56f),
+                ),
             ),
         )
     }
@@ -454,24 +497,24 @@ private fun TerminalHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 52.dp)
             .then(bgModifier)
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         MonoText(
-            text = "TUNER://v2",
+            text = "TUNER://v3",
             style = TunerType.label11.copy(
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.06.sp,
+                letterSpacing = 0.08.sp,
             ),
             color = TunerColors.accent,
             maxLines = 1,
         )
 
-        // [ADB ●] pulsing when Shizuku is live
+        // [ADB ●] glass pill
         Box(
             modifier = Modifier
                 .heightIn(min = 48.dp)
@@ -492,14 +535,28 @@ private fun TerminalHeader(
             )
         }
 
-        // [FF: freefireth]
-        Box(
-            modifier = Modifier
-                .background(if (lowRam) TunerColors.bg else TunerColors.bg.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
-                .border(1.dp, TunerColors.line, RoundedCornerShape(2.dp))
-                .padding(horizontal = 6.dp, vertical = 3.dp)
-                .testTag("topbar_ff_badge"),
-            contentAlignment = Alignment.Center,
+        // Active shell tier glass pill
+        LiquidGlassPill(
+            active = isOnline,
+            tint = if (isOnline) TunerColors.accent else TunerColors.warn,
+            horizontalPadding = 8.dp,
+            verticalPadding = 4.dp,
+            modifier = Modifier.testTag("topbar_tier_badge"),
+        ) {
+            MonoText(
+                text = activeTier.name,
+                style = TunerType.monoSmall,
+                color = if (isOnline) TunerColors.accent else TunerColors.warn,
+                maxLines = 1,
+            )
+        }
+
+        // [FF: freefireth] glass pill
+        LiquidGlassPill(
+            active = false,
+            horizontalPadding = 8.dp,
+            verticalPadding = 4.dp,
+            modifier = Modifier.testTag("topbar_ff_badge"),
         ) {
             MonoText(
                 text = "FF:$cleanFf",
@@ -509,7 +566,7 @@ private fun TerminalHeader(
             )
         }
 
-        // [dirty: N] -> tap to restore when dirty > 0
+        // [dirty: N] glass pill -> tap to restore when dirty > 0
         val hasDirty = status.dirtyKeyCount > 0
         Box(
             modifier = Modifier
@@ -522,19 +579,11 @@ private fun TerminalHeader(
                 .testTag("topbar_reset_button"),
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .background(
-                        if (hasDirty) TunerColors.warn.copy(alpha = 0.14f) else TunerColors.bg.copy(alpha = 0.65f),
-                        RoundedCornerShape(2.dp),
-                    )
-                    .border(
-                        1.dp,
-                        if (hasDirty) TunerColors.warn else TunerColors.line,
-                        RoundedCornerShape(2.dp),
-                    )
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
-                contentAlignment = Alignment.Center,
+            LiquidGlassPill(
+                active = hasDirty,
+                tint = if (hasDirty) TunerColors.warn else TunerColors.line,
+                horizontalPadding = 8.dp,
+                verticalPadding = 4.dp,
             ) {
                 MonoText(
                     text = "dirty:${status.dirtyKeyCount}",
@@ -557,45 +606,53 @@ private fun TopTabBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (lowRam) TunerColors.surfaceSolid else TunerColors.bg.copy(alpha = 0.72f))
+            .background(if (lowRam) TunerColors.surfaceSolid else Color.Transparent)
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 6.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
             .testTag("top_tab_bar"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         destinations.forEach { dest ->
             val selected = dest.route == activeDestination.route
             Box(
                 modifier = Modifier
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .clickable(
                         role = Role.Tab,
                         interactionSource = remember { MutableInteractionSource() },
                         indication = ripple(color = TunerColors.accent.copy(alpha = 0.2f)),
                         onClick = { onSelect(dest) },
                     )
-                    .padding(horizontal = 12.dp)
                     .testTag(dest.testTag)
                     .semantics { contentDescription = dest.title },
                 contentAlignment = Alignment.Center,
             ) {
-                MonoText(
-                    text = "[ ${dest.shortLabel} ]",
-                    style = TunerType.label11.copy(
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        letterSpacing = 0.08.sp,
-                    ),
-                    color = if (selected) TunerColors.accent else TunerColors.textMuted,
-                    maxLines = 1,
-                )
+                LiquidGlassPill(
+                    active = selected,
+                    tint = TunerColors.accent,
+                    cornerRadius = 14.dp,
+                    horizontalPadding = 16.dp,
+                    verticalPadding = 10.dp,
+                ) {
+                    MonoText(
+                        text = dest.shortLabel,
+                        style = TunerType.label11.copy(
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            letterSpacing = 0.08.sp,
+                        ),
+                        color = if (selected) TunerColors.accent else TunerColors.textMuted,
+                        maxLines = 1,
+                    )
+                }
                 if (selected) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .width(56.dp)
-                            .height(2.dp)
-                            .background(TunerColors.accent),
+                            .padding(bottom = 2.dp)
+                            .width(36.dp)
+                            .height(2.5.dp)
+                            .background(TunerColors.accent, RoundedCornerShape(50)),
                     )
                 }
             }
@@ -610,16 +667,17 @@ private fun ShizukuOfflineBanner(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
             .heightIn(min = 48.dp)
-            .background(TunerColors.warn.copy(alpha = 0.14f))
-            .border(1.dp, TunerColors.warn.copy(alpha = 0.75f))
+            .background(TunerColors.warn.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+            .border(1.dp, TunerColors.warn.copy(alpha = 0.72f), RoundedCornerShape(14.dp))
             .clickable(
                 role = Role.Button,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(color = TunerColors.warn.copy(alpha = 0.25f)),
                 onClick = onTapUnlock,
             )
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
             .testTag("backend_offline_banner"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -633,7 +691,7 @@ private fun ShizukuOfflineBanner(
             modifier = Modifier.weight(1f),
         )
         MonoText(
-            text = "[UNLOCK >]",
+            text = "UNLOCK ›",
             style = TunerType.monoSmall.copy(fontWeight = FontWeight.Bold),
             color = TunerColors.warn,
             maxLines = 1,
@@ -650,9 +708,10 @@ private fun AutoRevertBanner(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(TunerColors.danger.copy(alpha = 0.14f))
-            .border(1.dp, TunerColors.danger)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .background(TunerColors.danger.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+            .border(1.dp, TunerColors.danger.copy(alpha = 0.85f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag("auto_revert_banner"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -722,8 +781,10 @@ private fun TerminalLogStrip(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (lowRam) TunerColors.surfaceSolid else TunerColors.bg.copy(alpha = 0.88f))
-            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .background(
+                if (lowRam) TunerColors.surfaceSolid else TunerColors.glassBottom.copy(alpha = 0.90f),
+            )
+            .padding(horizontal = 16.dp, vertical = 6.dp)
             .testTag("bottom_status_strip"),
         verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {

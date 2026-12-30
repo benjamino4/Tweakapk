@@ -19,7 +19,7 @@ import kotlinx.coroutines.isActive
 
 private fun exportUnavailable(tier: ShellTier): SourceAvailability? {
     return if (tier == ShellTier.EXPORT) {
-        SourceAvailability.Blocked("EXPORT_MODE: connect Shizuku or Root backend.")
+        SourceAvailability.Blocked("EXPORT_MODE: connect Shizuku backend.")
     } else {
         null
     }

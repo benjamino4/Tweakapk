@@ -1,5 +1,6 @@
 package dev.tuner.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +33,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.tuner.app.di.AppGraph
 import dev.tuner.app.ui.components.HairlineDivider
 import dev.tuner.app.ui.components.MonoText
+import dev.tuner.app.ui.glass.LiquidGlassPill
 import dev.tuner.app.ui.theme.LocalLowRamMode
 import dev.tuner.app.ui.theme.TunerColors
 import dev.tuner.app.ui.theme.TunerType
@@ -40,8 +42,8 @@ enum class ProSubTab(val label: String, val testTag: String) {
     EXPLORER("EXPLORER", "pro_tab_explorer"),
     SHELL("SHELL", "pro_tab_shell"),
     PROFILES("PROFILES", "pro_tab_profiles"),
-    SETTINGS("SETTINGS", "pro_tab_settings"),
     AUDIT("AUDIT", "pro_tab_audit"),
+    SETTINGS("SETTINGS", "pro_tab_settings"),
 }
 
 @Composable
@@ -52,6 +54,11 @@ fun ProScreen(
     val context = LocalContext.current
     val lowRam = LocalLowRamMode.current
     var selectedTab by rememberSaveable { mutableStateOf(ProSubTab.EXPLORER) }
+    var showAuditLog by rememberSaveable { mutableStateOf(false) }
+
+    if (showAuditLog) {
+        BackHandler { showAuditLog = false }
+    }
 
     Column(
         modifier = modifier
@@ -59,52 +66,56 @@ fun ProScreen(
             .background(Color.Transparent)
             .testTag("screen_pro"),
     ) {
-        // Bracketed glass sub-tab strip: [EXPLORER] [SHELL] [PROFILES] [SETTINGS] [AUDIT]
+        // Frosted glass sub-tab pill row: [EXPLORER] [SHELL] [PROFILES] [SETTINGS]
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(if (lowRam) TunerColors.surfaceSolid else TunerColors.bg.copy(alpha = 0.65f))
+                .background(if (lowRam) TunerColors.surfaceSolid else Color.Transparent)
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ProSubTab.entries.forEach { tab ->
-                val active = tab == selectedTab
-                val shape = RoundedCornerShape(2.dp)
+                val active = !showAuditLog && tab == selectedTab
                 Box(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .background(
-                            if (active) TunerColors.accent.copy(alpha = 0.14f)
-                            else if (lowRam) TunerColors.surfaceSolid else TunerColors.surface,
-                            shape,
-                        )
-                        .border(
-                            1.dp,
-                            if (active) TunerColors.accent else TunerColors.line,
-                            shape,
-                        )
                         .clickable(
                             role = Role.Tab,
-                            onClick = { selectedTab = tab },
+                            onClick = {
+                                showAuditLog = false
+                                selectedTab = tab
+                            },
                         )
-                        .padding(horizontal = 10.dp)
                         .testTag(tab.testTag),
                     contentAlignment = Alignment.Center,
                 ) {
-                    MonoText(
-                        text = "[${tab.label}]",
-                        style = TunerType.label11,
-                        color = if (active) TunerColors.accent else TunerColors.textMuted,
-                        maxLines = 1,
-                    )
+                    LiquidGlassPill(
+                        active = active,
+                        tint = TunerColors.accent,
+                        cornerRadius = 14.dp,
+                        horizontalPadding = 12.dp,
+                        verticalPadding = 10.dp,
+                    ) {
+                        MonoText(
+                            text = tab.label,
+                            style = TunerType.label11,
+                            color = if (active) TunerColors.accent else TunerColors.textMuted,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
-        HairlineDivider(color = TunerColors.line)
+        HairlineDivider(color = TunerColors.line.copy(alpha = 0.6f))
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            when (selectedTab) {
+            if (showAuditLog) {
+                AuditLogScreen(
+                    auditLog = AppGraph.auditLogRepository,
+                    onBack = { showAuditLog = false },
+                )
+            } else when (selectedTab) {
                 ProSubTab.EXPLORER -> {
                     val explorerVm: ExplorerViewModel = viewModel(
                         factory = object : ViewModelProvider.Factory {
@@ -154,17 +165,18 @@ fun ProScreen(
                     )
                     ProfilesScreen(viewModel = profilesVm)
                 }
+                ProSubTab.AUDIT -> {
+                    AuditLogScreen(
+                        auditLog = AppGraph.auditLogRepository,
+                        onBack = { selectedTab = ProSubTab.SETTINGS },
+                    )
+                }
                 ProSubTab.SETTINGS -> {
                     SettingsScreen(
                         appSettings = AppGraph.appSettings,
                         safety = AppGraph.safety,
                         foregroundWatcher = AppGraph.foregroundWatcher,
-                    )
-                }
-                ProSubTab.AUDIT -> {
-                    AuditLogScreen(
-                        auditLog = AppGraph.auditLogRepository,
-                        onBack = { selectedTab = ProSubTab.EXPLORER },
+                        onOpenAuditLog = { showAuditLog = true },
                     )
                 }
             }

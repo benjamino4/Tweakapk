@@ -1,7 +1,9 @@
 package dev.tuner.app.service
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.content.Intent
+import android.graphics.Path
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import dev.tuner.app.core.lock.BandMode
@@ -13,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.lang.ref.WeakReference
 
 /**
  * Minimal AccessibilityService reading only TYPE_WINDOW_STATE_CHANGED package names
@@ -24,6 +27,55 @@ class TunerAccessibilityService : AccessibilityService() {
     companion object {
         private val _foregroundPackage = MutableStateFlow<String?>(null)
         val foregroundPackage: StateFlow<String?> = _foregroundPackage.asStateFlow()
+
+        @Volatile
+        private var activeRef: WeakReference<TunerAccessibilityService>? = null
+
+        val isConnected: Boolean
+            get() = activeRef?.get() != null
+
+        fun dispatchLookSwipe(
+            dxPx: Float,
+            dyPx: Float,
+            durationMs: Long = 28L,
+            onResult: (Boolean) -> Unit = {},
+        ): Boolean {
+            val svc = activeRef?.get() ?: run {
+                onResult(false)
+                return false
+            }
+            val dm = svc.resources.displayMetrics
+            val w = dm.widthPixels.coerceAtLeast(1).toFloat()
+            val h = dm.heightPixels.coerceAtLeast(1).toFloat()
+            val startX = (w * 0.62f).coerceIn(24f, w - 24f)
+            val startY = (h * 0.50f).coerceIn(24f, h - 24f)
+            val endX = (startX + dxPx).coerceIn(12f, w - 12f)
+            val endY = (startY + dyPx).coerceIn(12f, h - 12f)
+            val path = Path().apply {
+                moveTo(startX, startY)
+                lineTo(endX, endY)
+            }
+            val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(10L, 400L))
+            val gesture = GestureDescription.Builder().addStroke(stroke).build()
+            return runCatching {
+                svc.dispatchGesture(
+                    gesture,
+                    object : GestureResultCallback() {
+                        override fun onCompleted(gestureDescription: GestureDescription?) {
+                            onResult(true)
+                        }
+
+                        override fun onCancelled(gestureDescription: GestureDescription?) {
+                            onResult(false)
+                        }
+                    },
+                    null,
+                )
+            }.getOrElse {
+                onResult(false)
+                false
+            }
+        }
     }
 
     private var volUpDown = false
@@ -32,6 +84,7 @@ class TunerAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        activeRef = WeakReference(this)
         runCatching { AppGraph.init(applicationContext) }
         runCatching { AppGraph.foregroundWatcher.onAccessibilityConnected() }
     }
@@ -121,6 +174,7 @@ class TunerAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        if (activeRef?.get() === this) activeRef = null
         runCatching { AppGraph.foregroundWatcher.onAccessibilityDisconnected() }
         super.onDestroy()
     }

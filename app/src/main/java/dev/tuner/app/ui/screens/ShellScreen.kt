@@ -79,8 +79,9 @@ fun ShellScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(TunerColors.bg)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag("screen_shell"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // Control bar: tier, expert mode toggle, scripts/export/clear/stop
         Row(
@@ -145,7 +146,8 @@ fun ShellScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(TunerColors.bg)
+                .background(TunerColors.glassBottom.copy(alpha = 0.72f), RoundedCornerShape(16.dp))
+                .border(1.dp, TunerColors.line.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
                 .padding(horizontal = 10.dp, vertical = 8.dp)
                 .testTag("shell_output_list"),
             verticalArrangement = Arrangement.spacedBy(2.dp),

@@ -1,6 +1,15 @@
 package dev.tuner.app.core.curve
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.buildClassSerialDescriptor
+import kotlinx.serialization.descriptors.element
+import kotlinx.serialization.encoding.CompositeDecoder
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.encoding.decodeStructure
+import kotlinx.serialization.encoding.encodeStructure
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -23,6 +32,128 @@ enum class ShaperPreset(val label: String) {
 }
 
 /**
+ * Custom kotlinx.serialization serializer for [ClosedFloatingPointRange]<Float>.
+ */
+object FloatRangeSerializer : KSerializer<ClosedFloatingPointRange<Float>> {
+    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("FloatRange") {
+        element<Float>("start")
+        element<Float>("end")
+    }
+
+    override fun serialize(encoder: Encoder, value: ClosedFloatingPointRange<Float>) {
+        encoder.encodeStructure(descriptor) {
+            encodeFloatElement(descriptor, 0, value.start)
+            encodeFloatElement(descriptor, 1, value.endInclusive)
+        }
+    }
+
+    override fun deserialize(decoder: Decoder): ClosedFloatingPointRange<Float> {
+        var start = 0f
+        var end = 0.05f
+        decoder.decodeStructure(descriptor) {
+            while (true) {
+                when (val idx = decodeElementIndex(descriptor)) {
+                    0 -> start = decodeFloatElement(descriptor, 0)
+                    1 -> end = decodeFloatElement(descriptor, 1)
+                    CompositeDecoder.DECODE_DONE -> break
+                    else -> error("Unexpected index: $idx")
+                }
+            }
+        }
+        return start.coerceIn(0f, 1f)..end.coerceIn(start.coerceIn(0f, 1f), 1f)
+    }
+}
+
+/**
+ * Complete per-gesture graph tuning state persisted to active profile JSON and DataStore.
+ */
+@Serializable
+data class GraphTuneState(
+    val gesture: GestureClass,
+    val points: List<CurvePoint>,
+    val xGain: Float = 1.0f,
+    val yGain: Float = 1.0f,
+    val smoothness: Float = 0.65f,
+    @Serializable(with = FloatRangeSerializer::class)
+    val deadzone: ClosedFloatingPointRange<Float> = 0f..0.05f,
+    val limit: Float = 1.50f,
+    val phases: CurvePhase = CurvePhase(),
+    val splitXY: Boolean = false,
+    val xPoints: List<CurvePoint>? = null,
+    val yPoints: List<CurvePoint>? = null,
+    val xLimit: Float? = null,
+    val yLimit: Float? = null,
+    @Serializable(with = FloatRangeSerializer::class)
+    val xDeadzone: ClosedFloatingPointRange<Float>? = null,
+    @Serializable(with = FloatRangeSerializer::class)
+    val yDeadzone: ClosedFloatingPointRange<Float>? = null,
+    val registered: Boolean = false,
+) {
+    val yxRatio: Float
+        get() = yGain.coerceIn(0.10f, 10.00f) / xGain.coerceIn(0.10f, 10.00f)
+
+    fun effectiveXPoints(): List<CurvePoint> =
+        if (splitXY && !xPoints.isNullOrEmpty() && xPoints.size >= 2) xPoints else points
+
+    fun effectiveYPoints(): List<CurvePoint> =
+        if (splitXY && !yPoints.isNullOrEmpty() && yPoints.size >= 2) yPoints else points
+
+    fun effectiveXLimit(): Float =
+        (if (splitXY) xLimit ?: limit else limit).coerceIn(0.50f, 2.00f)
+
+    fun effectiveYLimit(): Float =
+        (if (splitXY) yLimit ?: limit else limit).coerceIn(0.50f, 2.00f)
+
+    fun effectiveXDeadzone(): ClosedFloatingPointRange<Float> {
+        val dz = if (splitXY) xDeadzone ?: deadzone else deadzone
+        val end = dz.endInclusive.coerceIn(0f, 0.50f)
+        return 0f..end
+    }
+
+    fun effectiveYDeadzone(): ClosedFloatingPointRange<Float> {
+        val dz = if (splitXY) yDeadzone ?: deadzone else deadzone
+        val end = dz.endInclusive.coerceIn(0f, 0.50f)
+        return 0f..end
+    }
+
+    fun sampleCount(): Int = (6 + smoothness.coerceIn(0f, 1f) * 42f).roundToInt().coerceIn(6, 48)
+
+    fun toCurveModel(overridePoints: List<CurvePoint>? = null): CurveModel =
+        CurveModel.fromPoints(overridePoints ?: points, smoothness)
+
+    fun formatRegisteredStatus(): String =
+        "REGISTERED: ${gesture.label} · ${points.size} pts · X ${"%.2f".format(xGain)} · Y ${"%.2f".format(yGain)} · Y/X ${"%.2f".format(yxRatio)} · smooth ${"%.2f".format(smoothness)} · phases ${phases.formatCompact()} · dz ${"%.2f".format(deadzone.endInclusive)} · lim ${"%.2f".format(limit)}"
+
+    fun formatAuditDetail(): String =
+        "gesture=${gesture.label} pts=${points.size} xGain=${"%.2f".format(xGain)} yGain=${"%.2f".format(yGain)} dz=${"%.2f".format(deadzone.endInclusive)} lim=${"%.2f".format(limit)} phases=${phases.formatCompact()} splitXY=$splitXY smooth=${"%.2f".format(smoothness)}"
+
+    companion object {
+        fun defaultFor(gesture: GestureClass): GraphTuneState = when (gesture) {
+            GestureClass.SWIPE -> GraphTuneState(
+                gesture = GestureClass.SWIPE,
+                points = CurveModel.defaultPointsFor(CurvePreset.S_CURVE),
+                xGain = 1.0f,
+                yGain = 1.0f,
+                smoothness = 0.70f,
+                deadzone = 0f..0.04f,
+                limit = 1.50f,
+                phases = CurvePhase(1.0f, 1.0f, 1.0f),
+            )
+            GestureClass.DRAG -> GraphTuneState(
+                gesture = GestureClass.DRAG,
+                points = CurveModel.defaultPointsFor(CurvePreset.EASE_OUT),
+                xGain = 1.0f,
+                yGain = 1.25f,
+                smoothness = 0.65f,
+                deadzone = 0f..0.05f,
+                limit = 1.50f,
+                phases = CurvePhase(1.0f, 1.0f, 1.0f),
+            )
+        }
+    }
+}
+
+/**
  * Input shaping parameters for SWIPE (fast flick) and DRAG (sustained tracking) gesture classes.
  * Operates strictly on input coordinates/timing — never reads game state or screen pixels.
  */
@@ -31,21 +162,35 @@ data class ShaperParams(
     val dragCurve: CurveModel = CurveModel.fromPreset(CurvePreset.S_CURVE),
     val swipeDeadzone: ClosedFloatingPointRange<Float> = 0.0f..0.06f,
     val dragDeadzone: ClosedFloatingPointRange<Float> = 0.0f..0.04f,
-    val swipeLimit: Float = 1.0f,
-    val dragLimit: Float = 1.0f,
+    val swipeLimit: Float = 1.5f,
+    val dragLimit: Float = 1.5f,
     val swipeGain: Float = 1.0f,
     val dragGain: Float = 1.0f,
     val swipeXGain: Float = 1.0f,
     val swipeYGain: Float = 1.0f,
     val dragXGain: Float = 1.0f,
     val dragYGain: Float = 1.0f,
-    val swipeSampleCount: Int = 12,
-    val dragSampleCount: Int = 30,
+    val swipeSampleCount: Int = 24,
+    val dragSampleCount: Int = 32,
     val swipeStepDelayMs: Int = 8,
     val dragStepDelayMs: Int = 16,
-    val smoothness: Float = 0.5f,
+    val smoothness: Float = 0.65f,
     val preset: ShaperPreset = ShaperPreset.S_CURVE,
+    val swipeTuneState: GraphTuneState = GraphTuneState.defaultFor(GestureClass.SWIPE),
+    val dragTuneState: GraphTuneState = GraphTuneState.defaultFor(GestureClass.DRAG),
+    val previousRegisteredSwipePoints: List<CurvePoint>? = null,
+    val previousRegisteredDragPoints: List<CurvePoint>? = null,
 ) {
+    fun tuneStateFor(cls: GestureClass): GraphTuneState = when (cls) {
+        GestureClass.SWIPE -> swipeTuneState
+        GestureClass.DRAG -> dragTuneState
+    }
+
+    fun previousRegisteredPointsFor(cls: GestureClass): List<CurvePoint>? = when (cls) {
+        GestureClass.SWIPE -> previousRegisteredSwipePoints
+        GestureClass.DRAG -> previousRegisteredDragPoints
+    }
+
     fun curveFor(cls: GestureClass): CurveModel = when (cls) {
         GestureClass.SWIPE -> swipeCurve
         GestureClass.DRAG -> dragCurve
@@ -69,12 +214,12 @@ data class ShaperParams(
     fun xGainFor(cls: GestureClass): Float = when (cls) {
         GestureClass.SWIPE -> swipeXGain
         GestureClass.DRAG -> dragXGain
-    }.coerceIn(0.10f, 1.50f)
+    }.coerceIn(0.10f, 10.00f)
 
     fun yGainFor(cls: GestureClass): Float = when (cls) {
         GestureClass.SWIPE -> swipeYGain
         GestureClass.DRAG -> dragYGain
-    }.coerceIn(0.10f, 1.50f)
+    }.coerceIn(0.10f, 10.00f)
 
     fun yxRatioFor(cls: GestureClass): Float =
         yGainFor(cls) / xGainFor(cls).coerceAtLeast(0.01f)
@@ -92,18 +237,27 @@ data class ShaperParams(
     /**
      * Evaluates shaped output displacement multiplier for normalized input t in [0..1].
      * Inputs inside deadzone produce strictly 0f displacement.
-     * Applies curve -> gain -> limit clamp (no overshoot beyond limit).
+     * Applies curve -> phases -> gain -> limit clamp.
      */
     fun evaluateShaped(cls: GestureClass, input: Float): Float {
+        val state = tuneStateFor(cls)
+        if (state.registered) {
+            return curveFor(cls).evaluate(
+                t = input,
+                phases = state.phases,
+                deadzone = state.deadzone,
+                gain = gainFor(cls),
+                limit = state.limit,
+            )
+        }
         val t = input.coerceIn(0f, 1f)
         val dz = deadzoneFor(cls)
-        val dzStart = dz.start.coerceIn(0f, 0.45f)
-        val dzEnd = dz.endInclusive.coerceIn(dzStart, 0.5f)
-        if (t <= dzEnd) return 0f
+        val dzEnd = dz.endInclusive.coerceIn(0f, 0.5f)
+        if (dzEnd > 0f && t <= dzEnd) return 0f
         val remapped = ((t - dzEnd) / (1f - dzEnd).coerceAtLeast(1e-4f)).coerceIn(0f, 1f)
         val curved = curveFor(cls).evaluate(remapped)
-        val gained = curved * gainFor(cls).coerceIn(0.2f, 2.5f)
-        val maxLim = limitFor(cls).coerceIn(0.1f, 1.5f)
+        val gained = curved * gainFor(cls).coerceIn(0.10f, 10.00f)
+        val maxLim = limitFor(cls).coerceIn(0.50f, 2.00f)
         return gained.coerceIn(0f, maxLim)
     }
 
@@ -153,8 +307,8 @@ data class ShaperParams(
                 dragCurve = CurveModel.fromPreset(CurvePreset.NATURAL),
                 swipeDeadzone = 0f..0.03f,
                 swipeGain = 1.35f,
-                swipeLimit = 1.0f,
-                swipeSampleCount = 10,
+                swipeLimit = 1.5f,
+                swipeSampleCount = 12,
                 swipeStepDelayMs = 6,
                 preset = preset,
             )
@@ -163,7 +317,7 @@ data class ShaperParams(
                 dragCurve = CurveModel.fromPreset(CurvePreset.EASE_IN),
                 dragDeadzone = 0f..0.05f,
                 dragGain = 0.85f,
-                dragLimit = 0.9f,
+                dragLimit = 1.2f,
                 dragSampleCount = 32,
                 dragStepDelayMs = 14,
                 preset = preset,
@@ -220,39 +374,57 @@ fun ShaperParams.toSettingsKeys(
 }
 
 /**
- * SCRIPTED tier: generates `input motionevent` sequence applying deadzone, curve, gain,
- * limit clamp, and monotonic ease-out tail with guaranteed no overshoot and final UP.
+ * SCRIPTED tier: generates `input motionevent` sequence directly from a [GraphTuneState].
+ * Supports splitXY independent X/Y curves, per-zone phase multipliers, deadzone, independent
+ * X/Y gains (0.10..10.00), and output limit clamping (0.50..2.00).
+ */
+fun GraphTuneState.toMotionScript(
+    start: Pair<Float, Float>,
+    end: Pair<Float, Float>,
+): List<String> {
+    val n = sampleCount()
+    val sx = start.first
+    val sy = start.second
+    val dx = end.first - sx
+    val dy = end.second - sy
+
+    val out = ArrayList<String>(n + 2)
+    out += "input motionevent DOWN ${sx.roundToInt()} ${sy.roundToInt()}"
+    var lastX = sx
+    var lastY = sy
+    for (i in 1..n) {
+        val t = i.toFloat() / n
+        val (ox, oy) = CurveModel.evaluateSplit(t, this)
+        val x = sx + dx * ox
+        val y = sy + dy * oy
+        lastX = x
+        lastY = y
+        out += "input motionevent MOVE ${x.roundToInt()} ${y.roundToInt()}"
+    }
+    out += "input motionevent UP ${lastX.roundToInt()} ${lastY.roundToInt()}"
+    return out
+}
+
+/**
+ * SCRIPTED tier: generates `input motionevent` sequence applying registered [GraphTuneState]
+ * when available, otherwise applying the live ShaperParams fields with independent X/Y gains.
  */
 fun ShaperParams.toMotionScript(
     cls: GestureClass,
     start: Pair<Float, Float>,
     end: Pair<Float, Float>,
 ): List<String> {
-    val n = sampleCountFor(cls).coerceIn(4, 120)
-    val sx = start.first
-    val sy = start.second
-    val xGain = xGainFor(cls)
-    val yGain = yGainFor(cls)
-    // Apply independent X/Y gains before easing and limit clamp
-    val dx = (end.first - sx) * xGain
-    val dy = (end.second - sy) * yGain
-    val limitCap = limitFor(cls).coerceIn(0.1f, 1.0f)
-
-    val out = ArrayList<String>(n + 2)
-    out += "input motionevent DOWN ${sx.roundToInt()} ${sy.roundToInt()}"
-    var prevFrac = 0f
-    for (i in 1..n) {
-        val t = i.toFloat() / n
-        val shaped = evaluateShaped(cls, t)
-        val eased = evaluateTail((shaped / limitCap.coerceAtLeast(0.1f)).coerceIn(0f, 1f), easeOutTail = true) * limitCap
-        val clamped = eased.coerceIn(prevFrac, limitCap)
-        prevFrac = clamped
-        val x = sx + dx * clamped
-        val y = sy + dy * clamped
-        out += "input motionevent MOVE ${x.roundToInt()} ${y.roundToInt()}"
+    val state = tuneStateFor(cls)
+    if (state.registered) {
+        return state.toMotionScript(start, end)
     }
-    val finalX = sx + dx * limitCap.coerceIn(0f, 1f)
-    val finalY = sy + dy * limitCap.coerceIn(0f, 1f)
-    out += "input motionevent UP ${finalX.roundToInt()} ${finalY.roundToInt()}"
-    return out
+    val fallback = state.copy(
+        points = curveFor(cls).points,
+        xGain = xGainFor(cls),
+        yGain = yGainFor(cls),
+        smoothness = smoothness.coerceIn(0f, 1f),
+        deadzone = deadzoneFor(cls),
+        limit = limitFor(cls).coerceIn(0.50f, 2.00f),
+    )
+    return fallback.toMotionScript(start, end)
 }

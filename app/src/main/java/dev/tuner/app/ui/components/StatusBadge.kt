@@ -69,13 +69,13 @@ fun StatusBadge(
         1f
     }
 
-    val shape = RoundedCornerShape(2.dp)
+    val shape = RoundedCornerShape(14.dp)
 
     Row(
         modifier = modifier
-            .background(if (lowRam) TunerColors.surfaceSolid else TunerColors.surfaceRaised, shape)
+            .background(if (lowRam) TunerColors.surfaceSolid else TunerColors.glassTop.copy(alpha = 0.78f), shape)
             .border(1.dp, borderColor, shape)
-            .padding(horizontal = 6.dp, vertical = 3.dp)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
             .semantics {
                 contentDescription = "$text ${if (on) "active" else "inactive"}"
             },

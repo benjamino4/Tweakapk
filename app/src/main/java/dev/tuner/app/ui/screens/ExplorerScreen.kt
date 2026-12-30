@@ -532,14 +532,14 @@ private fun ExplorerDetailListPane(
     onSelectKey: (KeyDescriptor) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.background(TunerColors.bg)) {
+    Column(modifier = modifier) {
         // Active node header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(42.dp)
+                .heightIn(min = 48.dp)
                 .background(TunerColors.surface)
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {

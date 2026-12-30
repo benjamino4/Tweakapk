@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tuner.app.core.registry.KeyTier
+import dev.tuner.app.ui.glass.LiquidGlassSlider
 import dev.tuner.app.ui.theme.TunerColors
 import dev.tuner.app.ui.theme.TunerType
 import kotlin.math.roundToInt
@@ -55,12 +56,12 @@ fun TierChip(
         KeyTier.EXPERIMENTAL -> TunerColors.warn
         KeyTier.SCRIPTED -> TunerColors.textPrimary
     }
-    val shape = RoundedCornerShape(2.dp)
+    val shape = RoundedCornerShape(8.dp)
     Box(
         modifier = modifier
-            .background(color.copy(alpha = 0.08f), shape)
+            .background(color.copy(alpha = 0.12f), shape)
             .border(1.dp, color.copy(alpha = 0.55f), shape)
-            .padding(horizontal = 4.dp, vertical = 1.dp),
+            .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
         MonoText(
@@ -143,7 +144,7 @@ fun TunerToggle(
 }
 
 /**
- * Custom hairline horizontal slider: 2dp track, square thumb, default tick notch, safe-range tint.
+ * Delegates to [LiquidGlassSlider] for glossy rounded glass track and luminous thumb ring.
  */
 @Composable
 fun TunerSlider(
@@ -155,114 +156,15 @@ fun TunerSlider(
     enabled: Boolean = true,
     isInteger: Boolean = false,
 ) {
-    val span = (range.endInclusive - range.start).coerceAtLeast(0.0001f)
-    val fraction = ((value - range.start) / span).coerceIn(0f, 1f)
-    val defaultFraction = defaultValue?.let { ((it - range.start) / span).coerceIn(0f, 1f) }
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .pointerInput(enabled, range) {
-                    if (!enabled) return@pointerInput
-                    detectTapGestures { offset ->
-                        val nextFrac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        val raw = range.start + nextFrac * span
-                        onValueChange(if (isInteger) raw.roundToInt().toFloat() else raw)
-                    }
-                }
-                .pointerInput(enabled, range) {
-                    if (!enabled) return@pointerInput
-                    detectHorizontalDragGestures { change, _ ->
-                        change.consume()
-                        val nextFrac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        val raw = range.start + nextFrac * span
-                        onValueChange(if (isInteger) raw.roundToInt().toFloat() else raw)
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(24.dp),
-            ) {
-                val trackY = size.height / 2f
-                val trackH = 2.dp.toPx()
-                val activeColor = if (enabled) TunerColors.accent else TunerColors.textMuted.copy(alpha = 0.5f)
-
-                // Safe-range subtle tint band
-                drawRect(
-                    color = TunerColors.accent.copy(alpha = if (enabled) 0.12f else 0.04f),
-                    topLeft = Offset(0f, trackY - trackH),
-                    size = Size(size.width, trackH * 2f),
-                )
-
-                // Base 2dp track
-                drawRect(
-                    color = TunerColors.line,
-                    topLeft = Offset(0f, trackY - trackH / 2f),
-                    size = Size(size.width, trackH),
-                )
-
-                // Active fill track
-                drawRect(
-                    color = activeColor,
-                    topLeft = Offset(0f, trackY - trackH / 2f),
-                    size = Size(size.width * fraction, trackH),
-                )
-
-                // Default notch tick
-                if (defaultFraction != null) {
-                    val dx = size.width * defaultFraction
-                    drawLine(
-                        color = TunerColors.textPrimary.copy(alpha = 0.85f),
-                        start = Offset(dx, trackY - 7.dp.toPx()),
-                        end = Offset(dx, trackY + 7.dp.toPx()),
-                        strokeWidth = 1.dp.toPx(),
-                    )
-                }
-
-                // Square thumb
-                val thumbSize = 12.dp.toPx()
-                val thumbX = (size.width * fraction - thumbSize / 2f).coerceIn(0f, size.width - thumbSize)
-                drawRect(
-                    color = TunerColors.bg,
-                    topLeft = Offset(thumbX, trackY - thumbSize / 2f),
-                    size = Size(thumbSize, thumbSize),
-                )
-                drawRect(
-                    color = activeColor,
-                    topLeft = Offset(thumbX, trackY - thumbSize / 2f),
-                    size = Size(thumbSize, thumbSize),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx()),
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            MonoText(
-                text = if (isInteger) range.start.roundToInt().toString() else "%.2f".format(range.start),
-                style = TunerType.monoSmall,
-                color = TunerColors.textMuted,
-            )
-            if (defaultValue != null) {
-                MonoText(
-                    text = "DEF ${if (isInteger) defaultValue.roundToInt().toString() else "%.2f".format(defaultValue)}",
-                    style = TunerType.monoSmall,
-                    color = TunerColors.textMuted,
-                )
-            }
-            MonoText(
-                text = if (isInteger) range.endInclusive.roundToInt().toString() else "%.2f".format(range.endInclusive),
-                style = TunerType.monoSmall,
-                color = TunerColors.textMuted,
-            )
-        }
-    }
+    LiquidGlassSlider(
+        value = value,
+        range = range,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        defaultValue = defaultValue,
+        enabled = enabled,
+        isInteger = isInteger,
+    )
 }
 
 /**
@@ -276,12 +178,12 @@ fun TunerStepper(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val shape = RoundedCornerShape(2.dp)
+    val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .border(1.dp, TunerColors.line, shape)
-            .background(TunerColors.bg, shape),
+            .background(TunerColors.bg.copy(alpha = 0.65f), shape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -350,12 +252,12 @@ fun TunerSegmented(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val shape = RoundedCornerShape(2.dp)
+    val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .border(1.dp, TunerColors.line, shape)
-            .background(TunerColors.bg, shape),
+            .background(TunerColors.bg.copy(alpha = 0.55f), shape),
     ) {
         options.forEachIndexed { idx, opt ->
             val isActive = opt == selected

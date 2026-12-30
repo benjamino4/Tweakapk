@@ -129,7 +129,7 @@ class LockExecutor(
         activeEndPoint = target
 
         if (tierProvider() == ShellTier.EXPORT) {
-            val err = "EXPORT_MODE: connect Shizuku or Root to execute lock."
+            val err = "EXPORT_MODE: connect Shizuku to execute lock."
             _lastStatus.value = err
             return@withContext LockExecutionResult(
                 succeeded = false,

@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,9 +32,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -42,8 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.sinasamaki.chroma.dial.Dial
-import com.sinasamaki.chroma.dial.DialColors
 import dev.tuner.app.core.boost.BoostEngine
 import dev.tuner.app.core.lock.INPUT_SHAPER_COMPLIANCE_TEXT
 import dev.tuner.app.core.registry.KeyDescriptor
@@ -53,14 +51,21 @@ import dev.tuner.app.core.registry.ValueType
 import dev.tuner.app.core.registry.WriteResult
 import dev.tuner.app.core.shell.ShellRouter
 import dev.tuner.app.core.shell.ShellTier
+import dev.tuner.app.core.touch.GyroAssistService
 import dev.tuner.app.di.AppGraph
 import dev.tuner.app.ui.components.HairlineDivider
 import dev.tuner.app.ui.components.MonoText
-import dev.tuner.app.ui.components.Panel
 import dev.tuner.app.ui.components.SectionHeader
+import dev.tuner.app.ui.components.ThermalBanner
 import dev.tuner.app.ui.components.TierChip
-import dev.tuner.app.ui.components.TunerButton
-import dev.tuner.app.ui.components.controls.HairSlider
+import dev.tuner.app.ui.glass.GlassTier
+import dev.tuner.app.ui.glass.LiquidGlassButton
+import dev.tuner.app.ui.glass.LiquidGlassCard
+import dev.tuner.app.ui.glass.LiquidGlassCollapsibleCard
+import dev.tuner.app.ui.glass.LiquidGlassKnob
+import dev.tuner.app.ui.glass.LiquidGlassPill
+import dev.tuner.app.ui.glass.LiquidGlassSlider
+import dev.tuner.app.ui.glass.LocalGlassTier
 import dev.tuner.app.ui.theme.TunerColors
 import dev.tuner.app.ui.theme.TunerType
 import kotlinx.coroutines.launch
@@ -83,9 +88,9 @@ private val SENSI_SPECS = listOf(
     SensiSliderSpec(
         id = "settings.system.pointer_speed",
         label = "Pointer Speed",
-        effectLine = "Scales aim movement speed.",
+        effectLine = "Aim speed (-7..+12 probed)",
         min = -7f,
-        max = 7f,
+        max = 12f,
         defaultValue = 0f,
         unit = "",
         tier = KeyTier.REAL,
@@ -94,8 +99,8 @@ private val SENSI_SPECS = listOf(
     ),
     SensiSliderSpec(
         id = "settings.secure.touch_slop",
-        label = "Drag Start / Touch Slop",
-        effectLine = "Lower = recoil pull starts sooner; too low = accidental taps.",
+        label = "Touch Slop",
+        effectLine = "Drag start threshold (px)",
         min = 1f,
         max = 32f,
         defaultValue = 8f,
@@ -132,10 +137,12 @@ fun SensiScreen(
     val keys by registry.keys.collectAsStateWithLifecycle()
     val stockSnapshot by registry.stockSnapshot.collectAsStateWithLifecycle()
     val boostState by boostEngine.state.collectAsStateWithLifecycle()
+    val touchEngineState by AppGraph.touchEngineRepository.state.collectAsStateWithLifecycle()
+    val gyroState by GyroAssistService.runtimeState.collectAsStateWithLifecycle()
+    val glassTier = LocalGlassTier.current
 
     val keyMap = remember(keys) { keys.associateBy { it.id } }
 
-    // Draft numeric values for the 3 core touch/aim settings + Display DPI
     val drafts = remember {
         mutableStateMapOf(
             "settings.system.pointer_speed" to 0f,
@@ -160,7 +167,11 @@ fun SensiScreen(
 
     var batchStatus by remember { mutableStateOf<String?>(null) }
     var batchBusy by remember { mutableStateOf(false) }
-    var showMore by remember { mutableStateOf(false) }
+
+    var expandMore by remember { mutableStateOf(false) }
+    var expandTouchEngine by remember { mutableStateOf(false) }
+    var expandGyro by remember { mutableStateOf(false) }
+    var expandA11y by remember { mutableStateOf(false) }
 
     LaunchedEffect(isOnline) {
         if (isOnline) {
@@ -181,6 +192,7 @@ fun SensiScreen(
                 if (v != null) animScaleHalf = v <= 0.6f
             }
             boostEngine.checkAccessibility()
+            AppGraph.touchEngineRepository.probe()
         }
     }
 
@@ -212,7 +224,7 @@ fun SensiScreen(
 
     fun applySingleSetting(spec: SensiSliderSpec, value: Float) {
         if (!isOnline) {
-            results[spec.id] = "SHIZUKU OFFLINE — tap banner to unlock"
+            results[spec.id] = "SHIZUKU OFFLINE"
             return
         }
         val rounded = value.roundToInt().toString()
@@ -230,7 +242,7 @@ fun SensiScreen(
                     }
                     is WriteResult.Failed -> results[spec.id] = "FAILED: ${wr.reason}"
                     is WriteResult.Blocked -> results[spec.id] = "FAILED: ${wr.reason}"
-                    is WriteResult.ExportLogged -> results[spec.id] = "BACKEND OFFLINE — start Shizuku"
+                    is WriteResult.ExportLogged -> results[spec.id] = "OFFLINE"
                 }
             } finally {
                 busyKeys[spec.id] = false
@@ -240,7 +252,7 @@ fun SensiScreen(
 
     fun applyDpi(targetDpi: Int) {
         if (!isOnline) {
-            dpiResult = "SHIZUKU OFFLINE — tap banner to unlock"
+            dpiResult = "SHIZUKU OFFLINE"
             return
         }
         scope.launch {
@@ -252,15 +264,14 @@ fun SensiScreen(
                     ?: "stock"
                 val writeRes = shellRouter.exec("wm density $targetDpi", 4_000L)
                 if (!writeRes.isSuccess) {
-                    dpiResult = "FAILED: ${writeRes.stderr.ifBlank { "exit ${writeRes.exitCode}" }.take(60)}"
+                    dpiResult = "FAILED: ${writeRes.stderr.ifBlank { "exit ${writeRes.exitCode}" }.take(40)}"
                     return@launch
                 }
                 val readAfter = shellRouter.exec("wm density", 3_000L).stdout
                 val after = Regex("""Override density:\s*(\d+)""").find(readAfter)?.groupValues?.get(1)
                     ?: targetDpi.toString()
-                dpiResult = "OK ($before→$after) · 15s auto-revert"
+                dpiResult = "OK ($before→$after) · 15s"
 
-                // Arm 15-second auto-revert safety guard so wrong DPI never locks the user out
                 val dpiDesc = KeyDescriptor(
                     id = "wm.density",
                     namespace = "wm",
@@ -289,11 +300,11 @@ fun SensiScreen(
 
     fun applyAnimScale(half: Boolean) {
         if (!isOnline) {
-            animResult = "SHIZUKU OFFLINE — tap banner to unlock"
+            animResult = "SHIZUKU OFFLINE"
             return
         }
         val target = if (half) "0.5" else "1.0"
-        val keys = listOf(
+        val animKeys = listOf(
             "window_animation_scale",
             "transition_animation_scale",
             "animator_duration_scale",
@@ -304,7 +315,7 @@ fun SensiScreen(
                 var firstBefore: String? = null
                 var firstAfter: String? = null
                 var failureReason: String? = null
-                keys.forEachIndexed { idx, key ->
+                animKeys.forEachIndexed { idx, key ->
                     val desc = KeyDescriptor(
                         id = "settings.global.$key",
                         namespace = "settings.global",
@@ -343,496 +354,327 @@ fun SensiScreen(
         }
     }
 
-    Column(
+    val pointerSpec = remember { SENSI_SPECS[0] }
+    val slopSpec = remember { SENSI_SPECS[1] }
+    val longPressSpec = remember { SENSI_SPECS[2] }
+    val a11y = boostState.a11y
+
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(10.dp)
             .testTag("sensi_screen"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Top quick actions: APPLY ALL / RESET STOCK
-        Panel(glow = isOnline) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeader(
-                    title = "TOUCH & AIM",
-                    trailing = {
-                        MonoText(
-                            text = if (isOnline) "LIVE" else "OFFLINE",
-                            style = TunerType.monoSmall,
-                            color = if (isOnline) TunerColors.accent else TunerColors.warn,
-                        )
-                    },
-                )
-                MonoText(
-                    text = "Adjust aim feel for Free Fire. Every write reads back the real Android value.",
-                    style = TunerType.monoSmall,
-                    color = TunerColors.textMuted,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TunerButton(
-                        label = if (batchBusy) "APPLYING..." else "APPLY ALL",
-                        accent = true,
-                        enabled = isOnline && !batchBusy,
-                        onClick = {
-                            scope.launch {
-                                batchBusy = true
-                                batchStatus = "Applying sensitivity settings..."
-                                var okCount = 0
-                                try {
-                                    SENSI_SPECS.forEach { spec ->
-                                        val value = (drafts[spec.id] ?: spec.defaultValue).roundToInt().toString()
-                                        val before = shellRouter.exec(
-                                            "settings get ${spec.namespace.removePrefix("settings.")} ${spec.key}",
-                                            3_000L,
-                                        ).stdout.trim().ifBlank { "unset" }
-                                        when (val wr = registry.write(descriptorFor(spec), value)) {
-                                            is WriteResult.Success -> {
-                                                okCount++
-                                                results[spec.id] = "OK ($before→${wr.readBackValue ?: wr.writtenValue})"
-                                            }
-                                            is WriteResult.Failed -> results[spec.id] = "FAILED: ${wr.reason}"
-                                            is WriteResult.Blocked -> results[spec.id] = "FAILED: ${wr.reason}"
-                                            is WriteResult.ExportLogged -> results[spec.id] = "OFFLINE"
-                                        }
-                                    }
-                                    batchStatus = "APPLY ALL: $okCount/${SENSI_SPECS.size} OK"
-                                } finally {
-                                    batchBusy = false
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("sensi_apply_all_button"),
-                    )
-                    TunerButton(
-                        label = "RESET STOCK",
-                        enabled = isOnline && !batchBusy,
-                        onClick = {
-                            scope.launch {
-                                batchBusy = true
-                                try {
-                                    val res = boostEngine.restoreAll()
-                                    val okCount = res.count { it.ok }
-                                    batchStatus = "RESET STOCK: $okCount/${res.size} OK"
-                                    dpiResult = "OK (reset to stock)"
-                                    animScaleHalf = false
-                                    animResult = "OK (→1.0)"
-                                    registry.enumerate()
-                                } finally {
-                                    batchBusy = false
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("sensi_reset_stock_button"),
-                    )
-                }
-                batchStatus?.let { msg ->
-                    MonoText(
-                        text = msg,
-                        style = TunerType.monoSmall,
-                        color = if (msg.contains("FAILED")) TunerColors.danger else TunerColors.accent,
-                    )
-                }
-            }
-        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp)),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val thermalState by AppGraph.thermalGuard.state.collectAsStateWithLifecycle()
+            ThermalBanner(snapshot = thermalState)
 
-        // Primary rotary dial controls (Pointer Speed, Drag Start / Touch Slop)
-        val primarySpecs = remember { SENSI_SPECS.filter { it.key != "long_press_timeout" } }
-        val extraSpecs = remember { SENSI_SPECS.filter { it.key == "long_press_timeout" } }
+            // Quick pinned keys
+            QuickPinnedKeysSection(
+                repo = AppGraph.touchEngineRepository,
+                isOnline = isOnline,
+            )
 
-        primarySpecs.forEach { spec ->
-            val currentVal = drafts[spec.id] ?: spec.defaultValue
-            val stockVal = stockSnapshot[spec.id]?.toFloatOrNull()
-            val statusText = results[spec.id]
-            val isBusy = busyKeys[spec.id] == true
-            val disabledReason = if (!isOnline) "Shizuku offline — tap banner" else null
-
-            Panel(
-                glow = isOnline && !isBusy,
-                modifier = Modifier.testTag("sensi_card_${spec.key}"),
+            // 2-column primary rotary knobs grid (140dp Canvas dials)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val dialEnabled = isOnline && !isBusy
-                    val haptics = LocalHapticFeedback.current
-                    val sweep = 270f
-                    val rangeSpan = (spec.max - spec.min).coerceAtLeast(1f)
-                    val currentFraction = ((currentVal - spec.min) / rangeSpan).coerceIn(0f, 1f)
-                    val currentDegree = currentFraction * sweep
-                    val accentColor = when {
-                        !dialEnabled -> TunerColors.graphGhost
-                        spec.tier == KeyTier.EXPERIMENTAL -> TunerColors.warn
-                        else -> TunerColors.accent
-                    }
+                SensiKnobGridCard(
+                    spec = pointerSpec,
+                    value = drafts[pointerSpec.id] ?: pointerSpec.defaultValue,
+                    stockValue = stockSnapshot[pointerSpec.id]?.toFloatOrNull(),
+                    isOnline = isOnline,
+                    isBusy = busyKeys[pointerSpec.id] == true,
+                    statusText = results[pointerSpec.id],
+                    hapticsEnabled = hapticsEnabled,
+                    onValueChange = { drafts[pointerSpec.id] = it },
+                    onCommit = { applySingleSetting(pointerSpec, drafts[pointerSpec.id] ?: pointerSpec.defaultValue) },
+                    modifier = Modifier.weight(1f),
+                )
+                SensiKnobGridCard(
+                    spec = slopSpec,
+                    value = drafts[slopSpec.id] ?: slopSpec.defaultValue,
+                    stockValue = stockSnapshot[slopSpec.id]?.toFloatOrNull(),
+                    isOnline = isOnline,
+                    isBusy = busyKeys[slopSpec.id] == true,
+                    statusText = results[slopSpec.id],
+                    hapticsEnabled = hapticsEnabled,
+                    onValueChange = { drafts[slopSpec.id] = it },
+                    onCommit = { applySingleSetting(slopSpec, drafts[slopSpec.id] ?: slopSpec.defaultValue) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
 
-                    Box(
-                        modifier = Modifier
-                            .size(92.dp)
-                            .semantics {
-                                contentDescription =
-                                    "${spec.label}: ${currentVal.roundToInt()}${spec.unit}"
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Dial(
-                            degree = currentDegree,
-                            onDegreeChange = { deg ->
-                                if (dialEnabled) {
-                                    val snapped = (spec.min + (deg / sweep).coerceIn(0f, 1f) * rangeSpan)
-                                        .roundToInt()
-                                        .toFloat()
-                                        .coerceIn(spec.min, spec.max)
-                                    val prev = (drafts[spec.id] ?: spec.defaultValue).roundToInt()
-                                    if (snapped.roundToInt() != prev) {
-                                        drafts[spec.id] = snapped
-                                        if (hapticsEnabled) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        }
+            // 2-column row 2: Display DPI slider card + Touch Exploration toggle card
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // DPI glass card
+                LiquidGlassCard(
+                    glow = isOnline && !dpiBusy,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("sensi_card_dpi"),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MonoText(
+                                text = "DPI",
+                                style = TunerType.label11.copy(fontWeight = FontWeight.Bold),
+                                color = TunerColors.textPrimary,
+                            )
+                            if (dpiBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 1.5.dp,
+                                    color = TunerColors.accent,
+                                )
+                            } else {
+                                TierChip(tier = KeyTier.REAL)
+                            }
+                        }
+                        MonoText(
+                            text = "${dpiValue.roundToInt()}",
+                            style = TunerType.value14.copy(fontWeight = FontWeight.Bold),
+                            color = TunerColors.accent,
+                        )
+                        MonoText(
+                            text = if (dpiStock != null) "STK ${dpiStock!!.roundToInt()} · 15s guard" else "420–560 · 15s guard",
+                            style = TunerType.monoSmall,
+                            color = TunerColors.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        LiquidGlassSlider(
+                            value = dpiValue,
+                            range = 420f..560f,
+                            defaultValue = dpiStock ?: 480f,
+                            enabled = isOnline && !dpiBusy,
+                            isInteger = true,
+                            onValueChange = { dpiValue = it },
+                        )
+                        LiquidGlassButton(
+                            label = "APPLY DPI",
+                            accent = true,
+                            enabled = isOnline && !dpiBusy,
+                            minHeight = 48.dp,
+                            onClick = { applyDpi(dpiValue.roundToInt()) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("apply_dpi_button"),
+                        )
+                        dpiResult?.let { msg ->
+                            MonoText(
+                                text = msg,
+                                style = TunerType.monoSmall,
+                                color = if (msg.startsWith("OK")) TunerColors.accent else TunerColors.danger,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                // Touch Exploration glass card
+                LiquidGlassCard(
+                    glow = a11y.touchExplorationOn,
+                    glowColor = TunerColors.warn,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("sensi_card_touch_explore"),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MonoText(
+                                text = "EXPLORE",
+                                style = TunerType.label11.copy(fontWeight = FontWeight.Bold),
+                                color = TunerColors.textPrimary,
+                            )
+                            if (exploreBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 1.5.dp,
+                                    color = TunerColors.accent,
+                                )
+                            } else {
+                                LiquidGlassPill(
+                                    active = a11y.touchExplorationOn,
+                                    tint = if (a11y.touchExplorationOn) TunerColors.warn else TunerColors.accent,
+                                    horizontalPadding = 6.dp,
+                                    verticalPadding = 2.dp,
+                                ) {
+                                    MonoText(
+                                        text = if (a11y.touchExplorationOn) "ON" else "OFF",
+                                        style = TunerType.monoSmall,
+                                        color = if (a11y.touchExplorationOn) TunerColors.warn else TunerColors.accent,
+                                    )
+                                }
+                            }
+                        }
+                        MonoText(
+                            text = "Touch Exploration",
+                            style = TunerType.value13,
+                            color = TunerColors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        MonoText(
+                            text = "OFF avoids drag lag.",
+                            style = TunerType.monoSmall,
+                            color = TunerColors.textMuted,
+                            maxLines = 2,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LiquidGlassButton(
+                            label = if (a11y.touchExplorationOn) "TURN OFF" else "OFF (OK)",
+                            accent = !a11y.touchExplorationOn,
+                            filledAccent = a11y.touchExplorationOn,
+                            enabled = isOnline && !exploreBusy,
+                            minHeight = 52.dp,
+                            onClick = {
+                                scope.launch {
+                                    exploreBusy = true
+                                    try {
+                                        exploreResult = boostEngine.setTouchExploration(false)
+                                    } finally {
+                                        exploreBusy = false
                                     }
                                 }
                             },
                             modifier = Modifier
-                                .fillMaxSize()
-                                .testTag("sensi_dial_${spec.key}"),
-                            startDegrees = 225f,
-                            sweepDegrees = sweep,
-                            onDegreeChangeFinished = {
-                                if (dialEnabled) {
-                                    val finalVal = drafts[spec.id] ?: currentVal
-                                    applySingleSetting(spec, finalVal)
+                                .fillMaxWidth()
+                                .testTag("disable_touch_explore_button"),
+                        )
+                        LiquidGlassButton(
+                            label = "TURN ON",
+                            enabled = isOnline && !exploreBusy,
+                            minHeight = 48.dp,
+                            onClick = {
+                                scope.launch {
+                                    exploreBusy = true
+                                    try {
+                                        exploreResult = boostEngine.setTouchExploration(true)
+                                    } finally {
+                                        exploreBusy = false
+                                    }
                                 }
                             },
-                            valueRange = spec.min..spec.max,
-                            enabled = dialEnabled,
-                            colors = DialColors.default(
-                                inactiveTrackColor = TunerColors.line,
-                                activeTrackColor = accentColor,
-                                thumbColor = TunerColors.bg,
-                                thumbStrokeColor = accentColor,
-                                inactiveTickColor = TunerColors.graphGhost,
-                                activeTickColor = accentColor.copy(alpha = 0.85f),
-                            ),
-                        )
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            MonoText(
-                                text = currentVal.roundToInt().toString(),
-                                style = TunerType.value14.copy(fontWeight = FontWeight.Bold),
-                                color = if (dialEnabled) TunerColors.textPrimary else TunerColors.textMuted,
-                            )
-                            if (spec.unit.isNotEmpty()) {
-                                MonoText(
-                                    text = spec.unit,
-                                    style = TunerType.monoSmall,
-                                    color = TunerColors.textMuted,
-                                )
-                            } else if (stockVal != null) {
-                                MonoText(
-                                    text = "S:${stockVal.roundToInt()}",
-                                    style = TunerType.monoSmall,
-                                    color = TunerColors.textMuted,
-                                )
-                            }
-                        }
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                        )
+                        exploreResult?.let { msg ->
                             MonoText(
-                                text = spec.label.uppercase(),
-                                style = TunerType.value13,
-                                color = TunerColors.textPrimary,
+                                text = msg,
+                                style = TunerType.monoSmall,
+                                color = if (msg.startsWith("OK")) TunerColors.accent else TunerColors.danger,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (isBusy) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    strokeWidth = 1.5.dp,
-                                    color = TunerColors.accent,
-                                )
-                            } else {
-                                TierChip(tier = spec.tier)
-                            }
-                        }
-                        MonoText(
-                            text = spec.effectLine,
-                            style = TunerType.monoSmall,
-                            color = TunerColors.textMuted,
-                        )
-                        HairSlider(
-                            value = currentVal,
-                            range = spec.min..spec.max,
-                            onValueChange = { v -> drafts[spec.id] = v },
-                            defaultValue = spec.defaultValue,
-                            enabled = isOnline && !isBusy,
-                            isInteger = true,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            MonoText(
-                                text = "NOW: ${currentVal.roundToInt()}${spec.unit}" +
-                                    if (stockVal != null) " · STK:${stockVal.roundToInt()}" else "",
-                                style = TunerType.monoSmall,
-                                color = TunerColors.accent,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TunerButton(
-                                label = "SET",
-                                enabled = isOnline && !isBusy,
-                                onClick = { applySingleSetting(spec, currentVal) },
-                            )
-                        }
-                        val feedback = statusText ?: disabledReason
-                        if (feedback != null) {
-                            MonoText(
-                                text = feedback,
-                                style = TunerType.monoSmall,
-                                color = when {
-                                    feedback.startsWith("OK") -> TunerColors.accent
-                                    feedback.startsWith("FAILED") -> TunerColors.danger
-                                    else -> TunerColors.warn
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Display DPI (with 15s auto-revert safety guard)
-        Panel(modifier = Modifier.testTag("sensi_card_dpi")) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    MonoText(
-                        text = "DISPLAY DPI (WM DENSITY)",
-                        style = TunerType.value13,
-                        color = TunerColors.textPrimary,
-                    )
-                    if (dpiBusy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 1.5.dp,
-                            color = TunerColors.accent,
-                        )
-                    } else {
-                        TierChip(tier = KeyTier.REAL)
-                    }
-                }
-                MonoText(
-                    text = "Higher DPI gives finer micro-aim. Auto-reverts after 15s if you don't tap KEEP.",
-                    style = TunerType.monoSmall,
-                    color = TunerColors.textMuted,
-                )
-                HairSlider(
-                    value = dpiValue,
-                    range = 420f..560f,
-                    onValueChange = { dpiValue = it },
-                    defaultValue = dpiStock ?: 480f,
-                    enabled = isOnline && !dpiBusy,
-                    isInteger = true,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    MonoText(
-                        text = "${dpiValue.roundToInt()} dpi" +
-                            if (dpiStock != null) " (stock ${dpiStock!!.roundToInt()})" else "",
-                        style = TunerType.value13,
-                        color = TunerColors.accent,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TunerButton(
-                        label = "APPLY DPI",
-                        accent = true,
-                        enabled = isOnline && !dpiBusy,
-                        onClick = { applyDpi(dpiValue.roundToInt()) },
-                        modifier = Modifier.testTag("apply_dpi_button"),
-                    )
-                    TunerButton(
-                        label = "RESET",
-                        enabled = isOnline && !dpiBusy,
-                        onClick = {
-                            scope.launch {
-                                dpiBusy = true
-                                try {
-                                    val r = shellRouter.exec("wm density reset", 4_000L)
-                                    dpiResult = if (r.isSuccess) "OK (reset to physical)" else "FAILED: ${r.stderr.take(50)}"
-                                } finally {
-                                    dpiBusy = false
-                                }
-                            }
-                        },
-                    )
-                }
-                dpiResult?.let { msg ->
-                    MonoText(
-                        text = msg,
-                        style = TunerType.monoSmall,
-                        color = if (msg.startsWith("OK")) TunerColors.accent else TunerColors.danger,
-                    )
-                }
-            }
-        }
-
-        // Expandable MORE section for Long Press Delay & UI Animation Scale
-        TunerButton(
-            label = if (showMore) "[ - LESS ]" else "[ + MORE: LONG PRESS & ANIMATIONS ]",
-            accent = showMore,
-            onClick = { showMore = !showMore },
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("sensi_more_toggle"),
-        )
-
-        if (showMore) {
-            extraSpecs.forEach { spec ->
-                val currentVal = drafts[spec.id] ?: spec.defaultValue
-                val stockVal = stockSnapshot[spec.id]?.toFloatOrNull()
-                val statusText = results[spec.id]
-                val isBusy = busyKeys[spec.id] == true
-                Panel(modifier = Modifier.testTag("sensi_card_${spec.key}")) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            MonoText(
-                                text = spec.label.uppercase(),
-                                style = TunerType.value13,
-                                color = TunerColors.textPrimary,
-                            )
-                            if (isBusy) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    strokeWidth = 1.5.dp,
-                                    color = TunerColors.accent,
-                                )
-                            } else {
-                                TierChip(tier = spec.tier)
-                            }
-                        }
-                        MonoText(
-                            text = spec.effectLine,
-                            style = TunerType.monoSmall,
-                            color = TunerColors.textMuted,
-                        )
-                        HairSlider(
-                            value = currentVal,
-                            range = spec.min..spec.max,
-                            onValueChange = { v -> drafts[spec.id] = v },
-                            defaultValue = spec.defaultValue,
-                            enabled = isOnline && !isBusy,
-                            isInteger = true,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            MonoText(
-                                text = "NOW: ${currentVal.roundToInt()}${spec.unit}" +
-                                    if (stockVal != null) " · STK:${stockVal.roundToInt()}" else "",
-                                style = TunerType.monoSmall,
-                                color = TunerColors.accent,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TunerButton(
-                                label = "SET",
-                                enabled = isOnline && !isBusy,
-                                onClick = { applySingleSetting(spec, currentVal) },
-                            )
-                        }
-                        statusText?.let { feedback ->
-                            MonoText(
-                                text = feedback,
-                                style = TunerType.monoSmall,
-                                color = when {
-                                    feedback.startsWith("OK") -> TunerColors.accent
-                                    feedback.startsWith("FAILED") -> TunerColors.danger
-                                    else -> TunerColors.warn
-                                },
                             )
                         }
                     }
                 }
             }
 
-            // UI Animation Scale (0.5x / 1.0x)
-            Panel(modifier = Modifier.testTag("sensi_card_anim")) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Collapsible: Long Press & Animations
+            LiquidGlassCollapsibleCard(
+                title = "Long Press & Animations",
+                badge = if (animScaleHalf) "0.5x" else "1.0x",
+                expanded = expandMore,
+                onToggle = { expandMore = !expandMore },
+                modifier = Modifier.testTag("sensi_more_toggle"),
+            ) {
+                val currentVal = drafts[longPressSpec.id] ?: longPressSpec.defaultValue
+                val stockVal = stockSnapshot[longPressSpec.id]?.toFloatOrNull()
+                val isBusy = busyKeys[longPressSpec.id] == true
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MonoText(text = longPressSpec.label.uppercase(), style = TunerType.value13, color = TunerColors.textPrimary)
+                        TierChip(tier = longPressSpec.tier)
+                    }
+                    MonoText(text = longPressSpec.effectLine, style = TunerType.monoSmall, color = TunerColors.textMuted)
+                    LiquidGlassSlider(
+                        value = currentVal,
+                        range = longPressSpec.min..longPressSpec.max,
+                        defaultValue = longPressSpec.defaultValue,
+                        enabled = isOnline && !isBusy,
+                        isInteger = true,
+                        onValueChange = { drafts[longPressSpec.id] = it },
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         MonoText(
-                            text = "UI ANIMATION SCALE",
-                            style = TunerType.value13,
-                            color = TunerColors.textPrimary,
+                            text = "NOW: ${currentVal.roundToInt()}ms" + if (stockVal != null) " · STK:${stockVal.roundToInt()}" else "",
+                            style = TunerType.monoSmall,
+                            color = TunerColors.accent,
                         )
+                        LiquidGlassButton(
+                            label = if (isBusy) "..." else "SET",
+                            accent = true,
+                            enabled = isOnline && !isBusy,
+                            minHeight = 48.dp,
+                            onClick = { applySingleSetting(longPressSpec, currentVal) },
+                        )
+                    }
+                    results[longPressSpec.id]?.let { feedback ->
+                        MonoText(
+                            text = feedback,
+                            style = TunerType.monoSmall,
+                            color = if (feedback.startsWith("OK")) TunerColors.accent else TunerColors.danger,
+                        )
+                    }
+                }
+                HairlineDivider(color = TunerColors.line.copy(alpha = 0.5f))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MonoText(text = "UI ANIMATION SCALE", style = TunerType.value13, color = TunerColors.textPrimary)
                         if (animBusy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 1.5.dp,
-                                color = TunerColors.accent,
-                            )
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 1.5.dp, color = TunerColors.accent)
                         } else {
                             TierChip(tier = KeyTier.REAL)
                         }
                     }
-                    MonoText(
-                        text = "0.5x makes menus and scope transitions snappier on 2GB RAM.",
-                        style = TunerType.monoSmall,
-                        color = TunerColors.textMuted,
-                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         RectOptionButton(
                             label = "0.5x FAST",
                             active = animScaleHalf,
                             enabled = isOnline && !animBusy,
                             onClick = { applyAnimScale(true) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("anim_half_button"),
+                            modifier = Modifier.weight(1f).testTag("anim_half_button"),
                         )
                         RectOptionButton(
                             label = "1.0x STOCK",
                             active = !animScaleHalf,
                             enabled = isOnline && !animBusy,
                             onClick = { applyAnimScale(false) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("anim_stock_button"),
+                            modifier = Modifier.weight(1f).testTag("anim_stock_button"),
                         )
                     }
                     animResult?.let { msg ->
@@ -844,126 +686,63 @@ fun SensiScreen(
                     }
                 }
             }
-        }
 
-        // Touch Exploration toggle + Accessibility Check card
-        Panel(modifier = Modifier.testTag("sensi_card_accessibility")) {
-            val a11y = boostState.a11y
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeader(
-                    title = "ACCESSIBILITY & TOUCH EXPLORE",
-                    trailing = {
-                        MonoText(
-                            text = "${a11y.activeServices.size} ACTIVE",
-                            style = TunerType.monoSmall,
-                            color = if (a11y.activeServices.isEmpty()) TunerColors.accent else TunerColors.warn,
-                        )
-                    },
+            // Collapsible: TOUCH ENGINE (HIDDEN)
+            LiquidGlassCollapsibleCard(
+                title = "Touch Engine (Hidden)",
+                badge = "${touchEngineState.presentKeys.size} LIVE",
+                badgeColor = if (touchEngineState.presentKeys.isNotEmpty()) TunerColors.accent else TunerColors.warn,
+                expanded = expandTouchEngine,
+                onToggle = { expandTouchEngine = !expandTouchEngine },
+                modifier = Modifier.testTag("touch_engine_collapsible"),
+            ) {
+                TouchEngineSection(
+                    repo = AppGraph.touchEngineRepository,
+                    presetStore = AppGraph.touchPresetStore,
+                    isOnline = isOnline,
                 )
+            }
+
+            // Collapsible: GYRO ASSIST
+            LiquidGlassCollapsibleCard(
+                title = "Gyro Assist",
+                badge = if (!gyroState.hasGyro) "NO_GYRO" else if (gyroState.running) "ACTIVE" else "OFF",
+                badgeColor = when {
+                    !gyroState.hasGyro -> TunerColors.danger
+                    gyroState.running -> TunerColors.accent
+                    else -> TunerColors.textMuted
+                },
+                glow = gyroState.running,
+                expanded = expandGyro,
+                onToggle = { expandGyro = !expandGyro },
+                modifier = Modifier.testTag("gyro_assist_collapsible"),
+            ) {
+                GyroAssistSection()
+            }
+
+            // Collapsible: ACCESSIBILITY
+            LiquidGlassCollapsibleCard(
+                title = "Accessibility Check",
+                badge = "${a11y.activeServices.size} ACTIVE",
+                badgeColor = if (a11y.activeServices.isEmpty()) TunerColors.accent else TunerColors.warn,
+                expanded = expandA11y,
+                onToggle = { expandA11y = !expandA11y },
+                modifier = Modifier.testTag("sensi_card_accessibility"),
+            ) {
                 MonoText(
-                    text = "Extra accessibility services or Touch Exploration can add drag delay. Check active services here — this app never clears your service list automatically.",
+                    text = "Extra accessibility services can add drag delay. This app never clears your service list automatically.",
                     style = TunerType.monoSmall,
                     color = TunerColors.textMuted,
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    MonoText(
-                        text = "Touch Exploration: ${if (a11y.touchExplorationOn) "ON" else "OFF"}",
-                        style = TunerType.value13,
-                        color = if (a11y.touchExplorationOn) TunerColors.warn else TunerColors.accent,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (exploreBusy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 1.5.dp,
-                            color = TunerColors.accent,
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    RectOptionButton(
-                        label = "ON",
-                        active = a11y.touchExplorationOn,
-                        enabled = isOnline && !exploreBusy,
-                        onClick = {
-                            scope.launch {
-                                exploreBusy = true
-                                try {
-                                    exploreResult = boostEngine.setTouchExploration(true)
-                                } finally {
-                                    exploreBusy = false
-                                }
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    RectOptionButton(
-                        label = "OFF",
-                        active = !a11y.touchExplorationOn,
-                        enabled = isOnline && !exploreBusy,
-                        onClick = {
-                            scope.launch {
-                                exploreBusy = true
-                                try {
-                                    exploreResult = boostEngine.setTouchExploration(false)
-                                } finally {
-                                    exploreBusy = false
-                                }
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TunerButton(
-                        label = "DISABLE TOUCH EXPLORATION",
-                        accent = a11y.touchExplorationOn,
-                        enabled = isOnline && !exploreBusy,
-                        onClick = {
-                            scope.launch {
-                                exploreBusy = true
-                                try {
-                                    exploreResult = boostEngine.setTouchExploration(false)
-                                } finally {
-                                    exploreBusy = false
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("disable_touch_explore_button"),
-                    )
-                }
-                TunerButton(
+                LiquidGlassButton(
                     label = "CHECK ACCESSIBILITY",
                     enabled = isOnline,
-                    onClick = {
-                        scope.launch {
-                            boostEngine.checkAccessibility()
-                        }
-                    },
+                    minHeight = 52.dp,
+                    onClick = { scope.launch { boostEngine.checkAccessibility() } },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("check_accessibility_button"),
                 )
-                exploreResult?.let { msg ->
-                    MonoText(
-                        text = msg,
-                        style = TunerType.monoSmall,
-                        color = if (msg.startsWith("OK")) TunerColors.accent else TunerColors.danger,
-                    )
-                }
-                HairlineDivider(color = TunerColors.line)
                 MonoText(
                     text = "Status: ${a11y.statusText}",
                     style = TunerType.monoSmall,
@@ -985,20 +764,201 @@ fun SensiScreen(
                     }
                 }
             }
+
+            // Verbatim compliance note
+            LiquidGlassCard(modifier = Modifier.testTag("sensi_compliance_panel")) {
+                MonoText(
+                    text = INPUT_SHAPER_COMPLIANCE_TEXT,
+                    style = TunerType.monoSmall,
+                    color = TunerColors.textMuted,
+                )
+            }
         }
 
-        // Verbatim compliance note
-        Panel(
-            borderColor = TunerColors.line,
-            modifier = Modifier.testTag("sensi_compliance_panel"),
+        // Fixed bottom glass action bar: [APPLY ALL] [RESET STOCK]
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
+            LiquidGlassCard(
+                cornerRadius = 18.dp,
+                contentPadding = 10.dp,
+                backgroundColor = if (glassTier == GlassTier.OFF) TunerColors.surfaceSolid else TunerColors.glassBottom.copy(alpha = 0.90f),
+                glow = isOnline,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    batchStatus?.let { msg ->
+                        MonoText(
+                            text = msg,
+                            style = TunerType.monoSmall,
+                            color = if (msg.contains("FAILED")) TunerColors.danger else TunerColors.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        LiquidGlassButton(
+                            label = if (batchBusy) "APPLYING..." else "APPLY ALL",
+                            filledAccent = isOnline && !batchBusy,
+                            enabled = isOnline && !batchBusy,
+                            minHeight = 52.dp,
+                            onClick = {
+                                scope.launch {
+                                    batchBusy = true
+                                    batchStatus = "Applying sensitivity settings..."
+                                    var okCount = 0
+                                    try {
+                                        SENSI_SPECS.forEach { spec ->
+                                            val value = (drafts[spec.id] ?: spec.defaultValue).roundToInt().toString()
+                                            val before = shellRouter.exec(
+                                                "settings get ${spec.namespace.removePrefix("settings.")} ${spec.key}",
+                                                3_000L,
+                                            ).stdout.trim().ifBlank { "unset" }
+                                            when (val wr = registry.write(descriptorFor(spec), value)) {
+                                                is WriteResult.Success -> {
+                                                    okCount++
+                                                    results[spec.id] = "OK ($before→${wr.readBackValue ?: wr.writtenValue})"
+                                                }
+                                                is WriteResult.Failed -> results[spec.id] = "FAILED: ${wr.reason}"
+                                                is WriteResult.Blocked -> results[spec.id] = "FAILED: ${wr.reason}"
+                                                is WriteResult.ExportLogged -> results[spec.id] = "OFFLINE"
+                                            }
+                                        }
+                                        batchStatus = "APPLY ALL: $okCount/${SENSI_SPECS.size} OK"
+                                    } finally {
+                                        batchBusy = false
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("sensi_apply_all_button"),
+                        )
+                        LiquidGlassButton(
+                            label = "RESET STOCK",
+                            enabled = isOnline && !batchBusy,
+                            minHeight = 52.dp,
+                            onClick = {
+                                scope.launch {
+                                    batchBusy = true
+                                    try {
+                                        val res = boostEngine.restoreAll()
+                                        val okCount = res.count { it.ok }
+                                        batchStatus = "RESET STOCK: $okCount/${res.size} OK"
+                                        dpiResult = "OK (stock)"
+                                        animScaleHalf = false
+                                        animResult = "OK (→1.0)"
+                                        registry.enumerate()
+                                    } finally {
+                                        batchBusy = false
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("sensi_reset_stock_button"),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SensiKnobGridCard(
+    spec: SensiSliderSpec,
+    value: Float,
+    stockValue: Float?,
+    isOnline: Boolean,
+    isBusy: Boolean,
+    statusText: String?,
+    hapticsEnabled: Boolean,
+    onValueChange: (Float) -> Unit,
+    onCommit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val enabled = isOnline && !isBusy
+    val accentCol = if (spec.tier == KeyTier.EXPERIMENTAL) TunerColors.warn else TunerColors.accent
+
+    LiquidGlassCard(
+        glow = enabled,
+        glowColor = accentCol,
+        modifier = modifier.testTag("sensi_card_${spec.key}"),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MonoText(
+                    text = spec.label.uppercase(),
+                    style = TunerType.label11.copy(fontWeight = FontWeight.Bold),
+                    color = TunerColors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (isBusy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 1.5.dp,
+                        color = accentCol,
+                    )
+                } else {
+                    TierChip(tier = spec.tier)
+                }
+            }
+
+            LiquidGlassKnob(
+                value = value,
+                range = spec.min..spec.max,
+                defaultValue = spec.defaultValue,
+                unit = spec.unit,
+                stockText = stockValue?.let { "STK ${it.roundToInt()}" },
+                enabled = enabled,
+                hapticsEnabled = hapticsEnabled,
+                accentColor = accentCol,
+                dialSize = 140.dp,
+                contentDescriptionText = "${spec.label}: ${value.roundToInt()}${spec.unit}",
+                onValueChange = onValueChange,
+                onValueChangeFinished = onCommit,
+                modifier = Modifier.testTag("sensi_dial_${spec.key}"),
+            )
+
             MonoText(
-                text = INPUT_SHAPER_COMPLIANCE_TEXT,
+                text = spec.effectLine,
                 style = TunerType.monoSmall,
                 color = TunerColors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            val feedback = statusText ?: if (!isOnline) "OFFLINE" else "RANGE ${spec.min.roundToInt()}..${spec.max.roundToInt()}"
+            MonoText(
+                text = feedback,
+                style = TunerType.monoSmall,
+                color = when {
+                    feedback.startsWith("OK") -> TunerColors.accent
+                    feedback.startsWith("FAILED") -> TunerColors.danger
+                    !isOnline -> TunerColors.warn
+                    else -> TunerColors.textMuted
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(modifier = Modifier.height(8.dp))
     }
 }
 
@@ -1007,9 +967,9 @@ internal fun SensiOfflineBanner() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(TunerColors.warn.copy(alpha = 0.14f))
-            .border(1.dp, TunerColors.warn, RoundedCornerShape(2.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .background(TunerColors.warn.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+            .border(1.dp, TunerColors.warn, RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("offline_start_shizuku_banner"),
     ) {
         MonoText(
@@ -1028,43 +988,14 @@ internal fun RectOptionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(2.dp)
-    val bg = when {
-        !enabled -> TunerColors.bg.copy(alpha = 0.55f)
-        active -> TunerColors.accent.copy(alpha = 0.14f)
-        else -> TunerColors.surface
-    }
-    val border = when {
-        !enabled -> TunerColors.line.copy(alpha = 0.45f)
-        active -> TunerColors.accent
-        else -> TunerColors.line
-    }
-    val fg: Color = when {
-        !enabled -> TunerColors.textMuted.copy(alpha = 0.5f)
-        active -> TunerColors.accent
-        else -> TunerColors.textPrimary
-    }
-    Box(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .background(bg, shape)
-            .border(1.dp, border, shape)
-            .clickable(
-                enabled = enabled,
-                role = Role.Button,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(color = if (active) TunerColors.bg.copy(alpha = 0.25f) else TunerColors.accent.copy(alpha = 0.2f)),
-                onClick = onClick,
-            )
-            .semantics { contentDescription = "$label ${if (active) "selected" else ""}" }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        MonoText(
-            text = label,
-            style = TunerType.label11,
-            color = fg,
-            maxLines = 1,
-        )
-    }
+    LiquidGlassButton(
+        label = label,
+        onClick = onClick,
+        enabled = enabled,
+        accent = active,
+        filledAccent = false,
+        cornerRadius = 12.dp,
+        minHeight = 52.dp,
+        modifier = modifier,
+    )
 }

@@ -41,11 +41,15 @@ object AppGraph {
     @Volatile
     private var crashHandlerInstalled = false
 
+    @Volatile
+    var coldStartSplashShown: Boolean = false
+
     fun init(context: Context) {
         appContext = context.applicationContext
         dev.tuner.app.core.registry.ExplainerStore.init(appContext)
         refreshCapabilities()
         autoProfileEngine.load()
+        hydrateShaperParams()
         if (!crashHandlerInstalled) {
             crashHandlerInstalled = true
             dev.tuner.app.core.lock.LockCrashHandler.install(
@@ -160,15 +164,21 @@ object AppGraph {
         AutoRevertGuard(
             scope = ioScope,
             onRevert = { descriptor, previousValue ->
-                if (descriptor.id == "wm.density") {
-                    val cmd = if (previousValue == "reset" || previousValue.isBlank()) {
-                        "wm density reset"
-                    } else {
-                        "wm density $previousValue"
+                when (descriptor.id) {
+                    "wm.density" -> {
+                        val cmd = if (previousValue == "reset" || previousValue.isBlank()) {
+                            "wm density reset"
+                        } else {
+                            "wm density $previousValue"
+                        }
+                        shellRouter.exec(cmd, 4_000L)
                     }
-                    shellRouter.exec(cmd, 4_000L)
-                } else {
-                    registryRepository.write(descriptor, previousValue, triggerAutoRevert = false)
+                    dev.tuner.app.core.boost.ResolutionManager.KEY_ID -> {
+                        resolutionManager.restoreStock()
+                    }
+                    else -> {
+                        registryRepository.write(descriptor, previousValue, triggerAutoRevert = false)
+                    }
                 }
             },
             onStateChanged = { pending: PendingAutoRevert? ->
@@ -233,6 +243,119 @@ object AppGraph {
         )
     }
 
+    val touchPresetStore: dev.tuner.app.core.touch.TouchPresetStore by lazy {
+        dev.tuner.app.core.touch.TouchPresetStore(
+            json = json,
+            storageDir = File(context.filesDir, "touch"),
+        )
+    }
+
+    val touchEngineRepository: dev.tuner.app.core.touch.TouchEngineRepository by lazy {
+        dev.tuner.app.core.touch.TouchEngineRepository(
+            router = shellRouter,
+            auditLog = auditLogRepository,
+            json = json,
+            storageDir = File(context.filesDir, "touch"),
+        )
+    }
+
+    val resolutionManager: dev.tuner.app.core.boost.ResolutionManager by lazy {
+        dev.tuner.app.core.boost.ResolutionManager(
+            router = shellRouter,
+            autoRevertGuard = autoRevertGuard,
+            json = json,
+            storageDir = File(context.filesDir, "boost"),
+        )
+    }
+
+    val benchmarkEngine: dev.tuner.app.core.bench.BenchmarkEngine by lazy {
+        dev.tuner.app.core.bench.BenchmarkEngine(
+            shellRouter = shellRouter,
+            json = json,
+            storageDir = File(context.filesDir, "bench"),
+        )
+    }
+
+    val thermalGuard: dev.tuner.app.core.thermal.ThermalGuard by lazy {
+        dev.tuner.app.core.thermal.ThermalGuard(
+            shellRouter = shellRouter,
+            json = json,
+            storageDir = File(context.filesDir, "thermal"),
+            onAutoCooldownTriggered = { tempC ->
+                val actions = mutableListOf<String>()
+                val perfSpec = dev.tuner.app.core.boost.BoostEngine.PERF_SPECS.firstOrNull { it.id == "fixed_perf_mode" }
+                if (perfSpec != null && boostEngine.state.value.toggleStates["fixed_perf_mode"] == true) {
+                    val r = boostEngine.toggle(perfSpec, false)
+                    actions += "perf:${if (r.startsWith("OK")) "OFF" else "ERR"}"
+                }
+                val uiSpec = dev.tuner.app.core.boost.BoostEngine.PERF_SPECS.firstOrNull { it.id == "boost_ui_speed" }
+                if (uiSpec != null && boostEngine.state.value.toggleStates["boost_ui_speed"] == true) {
+                    val r = boostEngine.toggle(uiSpec, false)
+                    actions += "ui:${if (r.startsWith("OK")) "1.0x" else "ERR"}"
+                }
+                if (resolutionManager.state.value.currentDensity != resolutionManager.state.value.stockDensity ||
+                    resolutionManager.state.value.currentWidth != resolutionManager.state.value.stockWidth
+                ) {
+                    val r = resolutionManager.restoreStock()
+                    actions += "res:${if (r.startsWith("OK")) "STOCK" else "ERR"}"
+                }
+                val summary = if (actions.isEmpty()) {
+                    "COOLDOWN: nothing heavy active"
+                } else {
+                    "COOLDOWN (${tempC ?: "?"}°C): ${actions.joinToString(" ")}"
+                }
+                auditLogRepository.append(
+                    keyId = "thermal.auto_cooldown",
+                    oldValue = "HOT",
+                    newValue = "RELAXED",
+                    result = "OK",
+                    detail = summary,
+                    category = "THERMAL",
+                )
+                summary
+            },
+        )
+    }
+
+    val gameLauncher: dev.tuner.app.core.boost.GameLauncher by lazy {
+        dev.tuner.app.core.boost.GameLauncher(
+            shellRouter = shellRouter,
+            boostOrchestrator = boostOrchestrator,
+            freeFireDetector = freeFireDetector,
+            autoProfileEngine = autoProfileEngine,
+            auditLog = auditLogRepository,
+        )
+    }
+
+    val gameProfileStore: dev.tuner.app.core.profile.GameProfileStore by lazy {
+        dev.tuner.app.core.profile.GameProfileStore(
+            json = json,
+            storageDir = File(context.filesDir, "profiles"),
+            registry = registryRepository,
+            boostEngine = boostEngine,
+            resolutionManager = resolutionManager,
+            graphTuneStore = graphTuneStore,
+            auditLog = auditLogRepository,
+            shaperParamsProvider = { shaperParams.value },
+            onShaperParamsUpdated = { updateShaperParams(it) },
+        )
+    }
+
+    val profileExporter: dev.tuner.app.core.profile.ProfileExporter by lazy {
+        dev.tuner.app.core.profile.ProfileExporter(
+            context = context,
+            json = json,
+            registry = registryRepository,
+            boostEngine = boostEngine,
+            resolutionManager = resolutionManager,
+            graphTuneStore = graphTuneStore,
+            gameProfileStore = gameProfileStore,
+            auditLog = auditLogRepository,
+            shaperParamsProvider = { shaperParams.value },
+            onShaperParamsUpdated = { updateShaperParams(it) },
+        )
+    }
+
     @Volatile
     private var lastAutoProfileSnapshot: Map<String, String> = emptyMap()
 
@@ -279,6 +402,13 @@ object AppGraph {
         )
     }
 
+    val graphTuneStore: dev.tuner.app.core.curve.GraphTuneStore by lazy {
+        dev.tuner.app.core.curve.DataStoreGraphTuneStore(
+            context = context,
+            json = json,
+        )
+    }
+
     @Volatile
     var pendingCurvePlay: Pair<dev.tuner.app.core.curve.CurveModel, dev.tuner.app.core.curve.CurvePlayConfig>? = null
 
@@ -287,6 +417,59 @@ object AppGraph {
 
     fun updateShaperParams(params: dev.tuner.app.core.curve.ShaperParams) {
         _shaperParams.value = params
+    }
+
+    private fun hydrateShaperParams() {
+        val saved = profileRepository.loadLatestAxisGains()
+        val initialSwipe = saved.swipeTuneState
+        val initialDrag = saved.dragTuneState
+        if (initialSwipe != null || initialDrag != null) {
+            val cur = _shaperParams.value
+            _shaperParams.value = cur.copy(
+                swipeCurve = initialSwipe?.toCurveModel() ?: saved.swipeCurve ?: cur.swipeCurve,
+                dragCurve = initialDrag?.toCurveModel() ?: saved.dragCurve ?: cur.dragCurve,
+                swipeDeadzone = initialSwipe?.deadzone ?: cur.swipeDeadzone,
+                dragDeadzone = initialDrag?.deadzone ?: cur.dragDeadzone,
+                swipeLimit = initialSwipe?.limit ?: cur.swipeLimit,
+                dragLimit = initialDrag?.limit ?: cur.dragLimit,
+                swipeXGain = initialSwipe?.xGain ?: saved.swipeXGain,
+                swipeYGain = initialSwipe?.yGain ?: saved.swipeYGain,
+                dragXGain = initialDrag?.xGain ?: saved.dragXGain,
+                dragYGain = initialDrag?.yGain ?: saved.dragYGain,
+                swipeSampleCount = initialSwipe?.sampleCount() ?: cur.swipeSampleCount,
+                dragSampleCount = initialDrag?.sampleCount() ?: cur.dragSampleCount,
+                swipeTuneState = initialSwipe ?: cur.swipeTuneState,
+                dragTuneState = initialDrag ?: cur.dragTuneState,
+                previousRegisteredSwipePoints = saved.previousSwipePoints,
+                previousRegisteredDragPoints = saved.previousDragPoints,
+            )
+        }
+        ioScope.launch {
+            val bundle = runCatching { graphTuneStore.load() }.getOrNull() ?: return@launch
+            val cur = _shaperParams.value
+            val s = bundle.swipeState
+            val d = bundle.dragState
+            if (s != null || d != null) {
+                _shaperParams.value = cur.copy(
+                    swipeCurve = s?.toCurveModel() ?: cur.swipeCurve,
+                    dragCurve = d?.toCurveModel() ?: cur.dragCurve,
+                    swipeDeadzone = s?.deadzone ?: cur.swipeDeadzone,
+                    dragDeadzone = d?.deadzone ?: cur.dragDeadzone,
+                    swipeLimit = s?.limit ?: cur.swipeLimit,
+                    dragLimit = d?.limit ?: cur.dragLimit,
+                    swipeXGain = s?.xGain ?: cur.swipeXGain,
+                    swipeYGain = s?.yGain ?: cur.swipeYGain,
+                    dragXGain = d?.xGain ?: cur.dragXGain,
+                    dragYGain = d?.yGain ?: cur.dragYGain,
+                    swipeSampleCount = s?.sampleCount() ?: cur.swipeSampleCount,
+                    dragSampleCount = d?.sampleCount() ?: cur.dragSampleCount,
+                    swipeTuneState = s ?: cur.swipeTuneState,
+                    dragTuneState = d ?: cur.dragTuneState,
+                    previousRegisteredSwipePoints = bundle.previousSwipePoints ?: cur.previousRegisteredSwipePoints,
+                    previousRegisteredDragPoints = bundle.previousDragPoints ?: cur.previousRegisteredDragPoints,
+                )
+            }
+        }
     }
 
     val lockRepository: dev.tuner.app.core.lock.LockRepository by lazy {
@@ -323,6 +506,9 @@ object AppGraph {
         dev.tuner.app.core.profile.AutoProfileEngine(
             context = context,
             registry = registryRepository,
+            shellRouterProvider = { shellRouter },
+            resolutionManagerProvider = { resolutionManager },
+            auditLogProvider = { auditLogRepository },
         )
     }
 
@@ -429,6 +615,12 @@ object AppGraph {
     }
 
     private fun handleForegroundAppChange(pkg: String) {
+        ioScope.launch {
+            runCatching {
+                autoProfileEngine.onForegroundChanged(pkg)
+                resolutionManager.onForegroundPackageChanged(pkg, boostEngine.state.value.detectedFfPackage)
+            }
+        }
         if (!appSettings.settings.value.autoApplyProfiles) return
         val match = profileRepository.profiles.value.firstOrNull {
             it.perGamePackage != null && it.perGamePackage.equals(pkg, ignoreCase = true)

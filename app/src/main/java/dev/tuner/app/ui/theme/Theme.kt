@@ -18,6 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
+import dev.tuner.app.ui.glass.GlassTier
+import dev.tuner.app.ui.glass.LiquidGlassTheme
+import dev.tuner.app.ui.glass.liquidGlassBackdrop
 
 /**
  * When true (LOW RAM MODE), disables translucent glass gradients, radial glows,
@@ -55,11 +58,11 @@ private val TunerDarkColorScheme = darkColorScheme(
 )
 
 private val TunerShapes = Shapes(
-    extraSmall = RoundedCornerShape(0.dp),
-    small = RoundedCornerShape(2.dp),
-    medium = RoundedCornerShape(2.dp),
-    large = RoundedCornerShape(3.dp),
-    extraLarge = RoundedCornerShape(4.dp),
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(20.dp),
 )
 
 @Composable
@@ -67,33 +70,36 @@ fun TunerTheme(
     lowRamMode: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val tier = if (lowRamMode) GlassTier.OFF else GlassTier.AUTO
     MaterialTheme(
         colorScheme = TunerDarkColorScheme,
         typography = TunerMaterialTypography,
         shapes = TunerShapes,
     ) {
-        CompositionLocalProvider(
-            LocalContentColor provides TunerColors.textPrimary,
-            LocalTextStyle provides TunerType.value13,
-            LocalLowRamMode provides lowRamMode,
-            content = content,
-        )
+        LiquidGlassTheme(tier = tier) {
+            CompositionLocalProvider(
+                LocalContentColor provides TunerColors.textPrimary,
+                LocalTextStyle provides TunerType.value13,
+                LocalLowRamMode provides lowRamMode,
+                content = content,
+            )
+        }
     }
 }
 
 /**
- * Ultra-light static 3.5% dot-grid overlay backed by a single cached 24x24 BitmapShader tile.
- * Draws zero dots when LOW RAM MODE is active.
+ * Ambient atmospheric liquid glass backdrop + ultra-light static dot-grid tile.
+ * Draws pure solid #07080A when LOW RAM MODE is active.
  */
 @Composable
 fun Modifier.tunerDotGridBackground(): Modifier {
     val lowRam = LocalLowRamMode.current
-    if (lowRam) return this
+    if (lowRam) return this.liquidGlassBackdrop()
 
     val paint = remember {
         val tileSize = 24
         val bmp = Bitmap.createBitmap(tileSize, tileSize, Bitmap.Config.ARGB_8888)
-        bmp.setPixel(0, 0, 0x0AFFFFFF) // ~3.9% white dot
+        bmp.setPixel(0, 0, 0x0CFFFFFF)
         bmp.setPixel(1, 0, 0x05FFFFFF)
         val shader = BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
         Paint().apply {
@@ -102,8 +108,9 @@ fun Modifier.tunerDotGridBackground(): Modifier {
         }
     }
 
-    return this.drawBehind {
-        drawRect(color = TunerColors.bg)
-        drawContext.canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint)
-    }
+    return this
+        .liquidGlassBackdrop()
+        .drawBehind {
+            drawContext.canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint)
+        }
 }

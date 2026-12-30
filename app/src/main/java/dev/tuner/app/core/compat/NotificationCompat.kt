@@ -172,7 +172,12 @@ object TunerNotifications {
         nm.notify(ID_RESTART, n)
     }
 
-    fun postProfileApplied(context: Context, profileName: String, pkg: String) {
+    fun postProfileApplied(
+        context: Context,
+        profileName: String,
+        pkg: String,
+        bodyOverride: String? = null,
+    ) {
         ensureChannels(context)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val undo = PendingIntent.getBroadcast(
@@ -184,8 +189,8 @@ object TunerNotifications {
         )
         val n = AndroidXNotificationCompat.Builder(context, CH_PROFILE)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("TUNER: profile applied")
-            .setContentText("$profileName for $pkg")
+            .setContentTitle(if (bodyOverride != null) "TUNER" else "TUNER: profile applied")
+            .setContentText(bodyOverride ?: "$profileName for $pkg")
             .addAction(0, "Undo", undo)
             .setAutoCancel(true)
             .build()

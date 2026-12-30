@@ -48,7 +48,7 @@ class ShizukuBackend(
         const val REQ_CODE_PERMISSION = 4107
         const val DEFAULT_TIMEOUT_MS = 15_000L
         const val PROCESS_NULL_ERROR =
-            "SHIZUKU_PROCESS_NULL: Shizuku could not spawn a shell process on this device."
+            "SHIZUKU_PROCESS_NULL: could not spawn shell on this device"
         private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
 
         /**
@@ -468,10 +468,31 @@ class ShizukuBackend(
                 outJob.await()
                 errJob.await()
             }
-            val exitCode = try {
-                process.waitFor()
-            } catch (_: IllegalArgumentException) {
-                -1
+            val exited = AtomicBoolean(false)
+            val exitCodeRef = AtomicInteger(Int.MIN_VALUE)
+            val waitErr = AtomicReference<Throwable?>(null)
+            val procRef = process
+            val waitThread = Thread {
+                try {
+                    exitCodeRef.set(procRef.waitFor())
+                    exited.set(true)
+                } catch (t: Throwable) {
+                    waitErr.set(t)
+                }
+            }.apply {
+                name = "tuner-shizuku-execstream-wait"
+                isDaemon = true
+                start()
+            }
+            waitThread.join(DEFAULT_TIMEOUT_MS)
+            val exitCode = when {
+                exited.get() && exitCodeRef.get() != Int.MIN_VALUE -> exitCodeRef.get()
+                waitErr.get() != null -> -1
+                else -> {
+                    destroyForciblyCompat(procRef)
+                    waitThread.interrupt()
+                    -2
+                }
             }
             ShellResult(
                 stdout = outBuf.toString().trimEnd('\n'),

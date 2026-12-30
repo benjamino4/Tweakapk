@@ -2,8 +2,6 @@ package dev.tuner.app.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,15 +10,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,9 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -42,11 +33,17 @@ import dev.tuner.app.core.boost.BoostToggleSpec
 import dev.tuner.app.core.lock.INPUT_SHAPER_COMPLIANCE_TEXT
 import dev.tuner.app.core.shell.ShellRouter
 import dev.tuner.app.core.shell.ShellTier
-import dev.tuner.app.ui.components.HairlineDivider
+import dev.tuner.app.di.AppGraph
+import dev.tuner.app.ui.components.AutoProfileFreeFireCard
+import dev.tuner.app.ui.components.BenchmarkCard
+import dev.tuner.app.ui.components.GameModeLauncherCard
 import dev.tuner.app.ui.components.MonoText
-import dev.tuner.app.ui.components.Panel
 import dev.tuner.app.ui.components.SectionHeader
-import dev.tuner.app.ui.components.TunerButton
+import dev.tuner.app.ui.components.ThermalBanner
+import dev.tuner.app.ui.components.ThermalGuardCard
+import dev.tuner.app.ui.glass.LiquidGlassButton
+import dev.tuner.app.ui.glass.LiquidGlassCard
+import dev.tuner.app.ui.glass.LiquidGlassPill
 import dev.tuner.app.ui.theme.TunerColors
 import dev.tuner.app.ui.theme.TunerType
 import kotlinx.coroutines.launch
@@ -60,6 +57,7 @@ fun BoostScreen(
     val scope = rememberCoroutineScope()
     val state by boostEngine.state.collectAsStateWithLifecycle()
     val shellTier by shellRouter.currentTier.collectAsStateWithLifecycle()
+    val thermalState by AppGraph.thermalGuard.state.collectAsStateWithLifecycle()
     val isOnline = shellTier != ShellTier.EXPORT
 
     var confirmSpec by remember { mutableStateOf<BoostToggleSpec?>(null) }
@@ -68,35 +66,51 @@ fun BoostScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(10.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag("boost_screen"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Detected Free Fire package + master GAME BOOST / RESTORE ALL
-        Panel(
-            borderColor = if (state.ffDetectedLive) TunerColors.accent.copy(alpha = 0.7f) else TunerColors.line,
+        ThermalBanner(snapshot = thermalState)
+
+        // Top big glass Game Mode Launcher
+        GameModeLauncherCard(
+            launcher = AppGraph.gameLauncher,
+            ffPackage = state.detectedFfPackage,
+            isOnline = isOnline,
+        )
+
+        // Master Free Fire detection + GAME BOOST / RESTORE ALL
+        LiquidGlassCard(
+            borderColor = if (state.ffDetectedLive) TunerColors.accent.copy(alpha = 0.72f) else TunerColors.line,
             glow = state.ffDetectedLive,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionHeader(
-                    title = "MASTER",
+                    title = "MASTER BOOST",
                     trailing = {
-                        MonoText(
-                            text = if (state.checkingStates) "SYNCING..." else if (state.ffDetectedLive) "DETECTED" else "DEFAULT",
-                            style = TunerType.monoSmall,
-                            color = if (state.ffDetectedLive) TunerColors.accent else TunerColors.textMuted,
-                        )
+                        LiquidGlassPill(
+                            active = state.ffDetectedLive,
+                            tint = if (state.ffDetectedLive) TunerColors.accent else TunerColors.textMuted,
+                            horizontalPadding = 8.dp,
+                            verticalPadding = 3.dp,
+                        ) {
+                            MonoText(
+                                text = if (state.checkingStates) "SYNCING" else if (state.ffDetectedLive) "DETECTED" else "DEFAULT",
+                                style = TunerType.monoSmall,
+                                color = if (state.ffDetectedLive) TunerColors.accent else TunerColors.textMuted,
+                            )
+                        }
                     },
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         MonoText(
                             text = state.shortFfLabel,
-                            style = TunerType.value14,
+                            style = TunerType.value14.copy(fontWeight = FontWeight.Bold),
                             color = TunerColors.accent,
                         )
                         MonoText(
@@ -107,31 +121,34 @@ fun BoostScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    TunerButton(
+                    LiquidGlassButton(
                         label = "DETECT",
                         enabled = isOnline && !state.checkingStates,
+                        minHeight = 52.dp,
                         onClick = { scope.launch { boostEngine.refreshAllStates() } },
                         modifier = Modifier.testTag("boost_detect_button"),
                     )
                 }
 
-                // Section E: Master GAME BOOST and RESTORE ALL
+                // 2-column Master Actions >= 52dp
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    TunerButton(
+                    LiquidGlassButton(
                         label = if (state.runningMaster) "RUNNING..." else "GAME BOOST",
-                        accent = true,
+                        filledAccent = isOnline && !state.runningMaster,
                         enabled = isOnline && !state.runningMaster,
+                        minHeight = 54.dp,
                         onClick = { scope.launch { boostEngine.runGameBoost() } },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("master_game_boost_button"),
                     )
-                    TunerButton(
+                    LiquidGlassButton(
                         label = "RESTORE ALL",
                         enabled = isOnline && !state.runningMaster,
+                        minHeight = 54.dp,
                         onClick = { scope.launch { boostEngine.restoreAll() } },
                         modifier = Modifier
                             .weight(1f)
@@ -151,9 +168,9 @@ fun BoostScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(TunerColors.bg, RoundedCornerShape(2.dp))
-                            .border(1.dp, TunerColors.line, RoundedCornerShape(2.dp))
-                            .padding(8.dp),
+                            .background(TunerColors.bg.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                            .border(1.dp, TunerColors.line.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                            .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         state.stepLog.forEach { step ->
@@ -182,71 +199,47 @@ fun BoostScreen(
             }
         }
 
-        // Section A: Game Priority
-        Panel {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Section A: Game Priority (2-column glass grid)
+        LiquidGlassCard {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionHeader(title = "GAME PRIORITY")
-                BoostEngine.GAME_PRIORITY_SPECS.forEachIndexed { idx, spec ->
-                    BoostToggleRow(
-                        spec = spec,
-                        isOn = state.toggleStates[spec.id] == true,
-                        isBusy = spec.id in state.toggleBusy,
-                        enabled = isOnline,
-                        resultText = state.toggleResults[spec.id]
-                            ?: if (!isOnline) "BACKEND OFFLINE — start Shizuku" else null,
-                        onToggle = { next ->
-                            scope.launch { boostEngine.toggle(spec, next) }
-                        },
-                    )
-                    if (idx < BoostEngine.GAME_PRIORITY_SPECS.lastIndex) {
-                        HairlineDivider(color = TunerColors.line.copy(alpha = 0.6f))
-                    }
-                }
+                BoostToggleGrid(
+                    specs = BoostEngine.GAME_PRIORITY_SPECS,
+                    toggleStates = state.toggleStates,
+                    toggleBusy = state.toggleBusy,
+                    toggleResults = state.toggleResults,
+                    isOnline = isOnline,
+                    onLabel = "ON",
+                    offLabel = "OFF",
+                    onToggle = { spec, next -> scope.launch { boostEngine.toggle(spec, next) } },
+                )
             }
         }
 
-        // Section B: Performance
-        Panel {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Section B: Performance (2-column glass grid + Clear RAM)
+        LiquidGlassCard {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionHeader(title = "PERFORMANCE")
-                BoostEngine.PERF_SPECS.forEach { spec ->
-                    BoostToggleRow(
-                        spec = spec,
-                        isOn = state.toggleStates[spec.id] == true,
-                        isBusy = spec.id in state.toggleBusy,
-                        enabled = isOnline,
-                        resultText = state.toggleResults[spec.id]
-                            ?: if (!isOnline) "BACKEND OFFLINE — start Shizuku" else null,
-                        onToggle = { next ->
-                            scope.launch { boostEngine.toggle(spec, next) }
-                        },
-                    )
-                    HairlineDivider(color = TunerColors.line.copy(alpha = 0.6f))
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        MonoText(
-                            text = "Clear RAM Before Match",
-                            style = TunerType.value13,
-                            color = TunerColors.textPrimary,
-                        )
-                        MonoText(
-                            text = "Runs am kill-all to free cached background apps.",
-                            style = TunerType.monoSmall,
-                            color = TunerColors.textMuted,
-                        )
-                    }
-                    TunerButton(
-                        label = if ("clear_ram" in state.toggleBusy) "WAIT..." else "CLEAR",
-                        enabled = isOnline && "clear_ram" !in state.toggleBusy,
-                        onClick = { scope.launch { boostEngine.clearRamBeforeMatch() } },
-                        modifier = Modifier.testTag("boost_clear_ram_button"),
-                    )
-                }
+                BoostToggleGrid(
+                    specs = BoostEngine.PERF_SPECS,
+                    toggleStates = state.toggleStates,
+                    toggleBusy = state.toggleBusy,
+                    toggleResults = state.toggleResults,
+                    isOnline = isOnline,
+                    onLabel = "ON",
+                    offLabel = "OFF",
+                    onToggle = { spec, next -> scope.launch { boostEngine.toggle(spec, next) } },
+                )
+                LiquidGlassButton(
+                    label = if ("clear_ram" in state.toggleBusy) "CLEARING RAM..." else "CLEAR RAM BEFORE MATCH",
+                    accent = true,
+                    enabled = isOnline && "clear_ram" !in state.toggleBusy,
+                    minHeight = 52.dp,
+                    onClick = { scope.launch { boostEngine.clearRamBeforeMatch() } },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("boost_clear_ram_button"),
+                )
                 state.toggleResults["clear_ram"]?.let { msg ->
                     MonoText(
                         text = msg,
@@ -257,52 +250,53 @@ fun BoostScreen(
             }
         }
 
-        // Section C: Freeze Heavy Background Services
-        Panel {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Section C: Freeze Heavy Background Services (2-column glass grid)
+        LiquidGlassCard {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionHeader(title = "FREEZE SERVICES")
                 MonoText(
                     text = "Temporarily disables RAM-heavy background apps. RESTORE ALL re-enables everything.",
                     style = TunerType.monoSmall,
                     color = TunerColors.textMuted,
                 )
-                BoostEngine.FREEZE_HEAVY_SPECS.forEachIndexed { idx, spec ->
-                    BoostToggleRow(
-                        spec = spec,
-                        isOn = state.toggleStates[spec.id] == true,
-                        isBusy = spec.id in state.toggleBusy,
-                        enabled = isOnline,
-                        onLabel = "FROZEN",
-                        offLabel = "ACTIVE",
-                        resultText = state.toggleResults[spec.id]
-                            ?: if (!isOnline) "BACKEND OFFLINE — start Shizuku" else null,
-                        onToggle = { next ->
-                            if (next && spec.requiresConfirm) {
-                                confirmSpec = spec
-                            } else {
-                                scope.launch { boostEngine.toggle(spec, next) }
-                            }
-                        },
-                    )
-                    if (idx < BoostEngine.FREEZE_HEAVY_SPECS.lastIndex) {
-                        HairlineDivider(color = TunerColors.line.copy(alpha = 0.6f))
-                    }
-                }
+                BoostToggleGrid(
+                    specs = BoostEngine.FREEZE_HEAVY_SPECS,
+                    toggleStates = state.toggleStates,
+                    toggleBusy = state.toggleBusy,
+                    toggleResults = state.toggleResults,
+                    isOnline = isOnline,
+                    onLabel = "FROZEN",
+                    offLabel = "ACTIVE",
+                    onToggle = { spec, next ->
+                        if (next && spec.requiresConfirm) {
+                            confirmSpec = spec
+                        } else {
+                            scope.launch { boostEngine.toggle(spec, next) }
+                        }
+                    },
+                )
             }
         }
 
-        // Section D: Safe TECNO/HiOS Debloat (exact 18 packages)
-        Panel {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Section D: Safe TECNO/HiOS Debloat (2-column glass grid)
+        LiquidGlassCard {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val frozenCount = BoostEngine.DEBLOAT_SPECS.count { state.toggleStates[it.id] == true }
                 SectionHeader(
-                    title = "D) SAFE TECNO / HiOS DEBLOAT",
+                    title = "SAFE TECNO / HiOS DEBLOAT",
                     trailing = {
-                        val frozenCount = BoostEngine.DEBLOAT_SPECS.count { state.toggleStates[it.id] == true }
-                        MonoText(
-                            text = "$frozenCount/${BoostEngine.DEBLOAT_SPECS.size} OFF",
-                            style = TunerType.monoSmall,
-                            color = if (frozenCount > 0) TunerColors.accent else TunerColors.textMuted,
-                        )
+                        LiquidGlassPill(
+                            active = frozenCount > 0,
+                            tint = if (frozenCount > 0) TunerColors.accent else TunerColors.textMuted,
+                            horizontalPadding = 8.dp,
+                            verticalPadding = 3.dp,
+                        ) {
+                            MonoText(
+                                text = "$frozenCount/${BoostEngine.DEBLOAT_SPECS.size} OFF",
+                                style = TunerType.monoSmall,
+                                color = if (frozenCount > 0) TunerColors.accent else TunerColors.textMuted,
+                            )
+                        }
                     },
                 )
                 MonoText(
@@ -310,31 +304,47 @@ fun BoostScreen(
                     style = TunerType.monoSmall,
                     color = TunerColors.textMuted,
                 )
-                BoostEngine.DEBLOAT_SPECS.forEachIndexed { idx, spec ->
-                    BoostToggleRow(
-                        spec = spec,
-                        isOn = state.toggleStates[spec.id] == true,
-                        isBusy = spec.id in state.toggleBusy,
-                        enabled = isOnline,
-                        onLabel = "DISABLED",
-                        offLabel = "ENABLED",
-                        resultText = state.toggleResults[spec.id],
-                        onToggle = { next ->
-                            scope.launch { boostEngine.toggle(spec, next) }
-                        },
-                    )
-                    if (idx < BoostEngine.DEBLOAT_SPECS.lastIndex) {
-                        HairlineDivider(color = TunerColors.line.copy(alpha = 0.5f))
-                    }
-                }
+                BoostToggleGrid(
+                    specs = BoostEngine.DEBLOAT_SPECS,
+                    toggleStates = state.toggleStates,
+                    toggleBusy = state.toggleBusy,
+                    toggleResults = state.toggleResults,
+                    isOnline = isOnline,
+                    onLabel = "OFF",
+                    offLabel = "ON",
+                    onToggle = { spec, next -> scope.launch { boostEngine.toggle(spec, next) } },
+                )
             }
         }
 
+        // Auto Profile (Free Fire)
+        AutoProfileFreeFireCard(
+            engine = AppGraph.autoProfileEngine,
+            ffPackage = state.detectedFfPackage,
+            isOnline = isOnline,
+        )
+
+        // Thermal Guard
+        ThermalGuardCard(
+            guard = AppGraph.thermalGuard,
+            isOnline = isOnline,
+        )
+
+        // Benchmark (10 shell events + FF gfxinfo)
+        BenchmarkCard(
+            engine = AppGraph.benchmarkEngine,
+            ffPackage = state.detectedFfPackage,
+            isOnline = isOnline,
+        )
+
+        // Section F: Resolution downscaler with 15s auto-revert and FF auto-apply
+        ResolutionSection(
+            manager = AppGraph.resolutionManager,
+            isOnline = isOnline,
+        )
+
         // Verbatim compliance note
-        Panel(
-            borderColor = TunerColors.line,
-            modifier = Modifier.testTag("boost_compliance_panel"),
-        ) {
+        LiquidGlassCard(modifier = Modifier.testTag("boost_compliance_panel")) {
             MonoText(
                 text = INPUT_SHAPER_COMPLIANCE_TEXT,
                 style = TunerType.monoSmall,
@@ -346,28 +356,31 @@ fun BoostScreen(
 
     confirmSpec?.let { spec ->
         Dialog(onDismissRequest = { confirmSpec = null }) {
-            Panel(
-                backgroundColor = TunerColors.surface,
+            LiquidGlassCard(
                 borderColor = TunerColors.warn,
-                contentPadding = 14.dp,
+                contentPadding = 16.dp,
+                glow = true,
+                glowColor = TunerColors.warn,
                 modifier = Modifier.testTag("confirm_freeze_dialog"),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SectionHeader(title = "FREEZE ${spec.label.uppercase()}?")
                     MonoText(
                         text = spec.confirmMessage ?: "Freeze ${spec.pkg} until you press RESTORE ALL?",
                         style = TunerType.monoSmall,
                         color = TunerColors.textPrimary,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TunerButton(
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LiquidGlassButton(
                             label = "CANCEL",
+                            minHeight = 52.dp,
                             onClick = { confirmSpec = null },
                             modifier = Modifier.weight(1f),
                         )
-                        TunerButton(
+                        LiquidGlassButton(
                             label = "FREEZE",
-                            accent = true,
+                            filledAccent = true,
+                            minHeight = 52.dp,
                             onClick = {
                                 val target = spec
                                 confirmSpec = null
@@ -385,144 +398,132 @@ fun BoostScreen(
 }
 
 @Composable
-private fun BoostToggleRow(
+private fun BoostToggleGrid(
+    specs: List<BoostToggleSpec>,
+    toggleStates: Map<String, Boolean>,
+    toggleBusy: Set<String>,
+    toggleResults: Map<String, String>,
+    isOnline: Boolean,
+    onLabel: String,
+    offLabel: String,
+    onToggle: (BoostToggleSpec, Boolean) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        specs.chunked(2).forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                pair.forEach { spec ->
+                    BoostToggleTile(
+                        spec = spec,
+                        isOn = toggleStates[spec.id] == true,
+                        isBusy = spec.id in toggleBusy,
+                        enabled = isOnline,
+                        resultText = toggleResults[spec.id],
+                        onLabel = onLabel,
+                        offLabel = offLabel,
+                        onToggle = { next -> onToggle(spec, next) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (pair.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoostToggleTile(
     spec: BoostToggleSpec,
     isOn: Boolean,
     isBusy: Boolean,
     enabled: Boolean,
     resultText: String?,
+    onLabel: String,
+    offLabel: String,
     onToggle: (Boolean) -> Unit,
-    onLabel: String = "ON",
-    offLabel: String = "OFF",
+    modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(2.dp)
-    val btnBg = when {
-        !enabled -> TunerColors.surface
-        isOn -> TunerColors.accent
-        else -> TunerColors.bg
-    }
-    val btnBorder = when {
-        !enabled -> TunerColors.line.copy(alpha = 0.5f)
-        isOn -> TunerColors.accent
-        else -> TunerColors.line
-    }
-    val btnText = when {
-        !enabled -> TunerColors.textMuted.copy(alpha = 0.55f)
-        isOn -> TunerColors.bg
-        else -> TunerColors.textPrimary
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+    Box(
+        modifier = modifier
+            .background(
+                if (isOn) TunerColors.accent.copy(alpha = 0.08f) else TunerColors.bg.copy(alpha = 0.45f),
+                RoundedCornerShape(14.dp),
+            )
+            .border(
+                1.dp,
+                if (isOn) TunerColors.accent.copy(alpha = 0.55f) else TunerColors.line.copy(alpha = 0.65f),
+                RoundedCornerShape(14.dp),
+            )
+            .padding(10.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    MonoText(
-                        text = spec.label,
-                        style = TunerType.value13,
-                        color = if (isOn) TunerColors.accent else TunerColors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    spec.ramHint?.let { hint ->
-                        Box(
-                            modifier = Modifier
-                                .background(TunerColors.bg, RoundedCornerShape(2.dp))
-                                .border(1.dp, TunerColors.accent.copy(alpha = 0.45f), RoundedCornerShape(2.dp))
-                                .padding(horizontal = 4.dp, vertical = 1.dp),
-                        ) {
-                            MonoText(
-                                text = hint,
-                                style = TunerType.monoSmall,
-                                color = TunerColors.accent,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
                 MonoText(
-                    text = spec.description,
+                    text = spec.label,
+                    style = TunerType.label11.copy(fontWeight = FontWeight.Bold),
+                    color = if (isOn) TunerColors.accent else TunerColors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                spec.ramHint?.let { hint ->
+                    MonoText(
+                        text = hint,
+                        style = TunerType.monoSmall,
+                        color = TunerColors.accent,
+                        maxLines = 1,
+                    )
+                }
+            }
+            MonoText(
+                text = spec.description,
+                style = TunerType.monoSmall,
+                color = TunerColors.textMuted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            spec.warning?.let { warn ->
+                MonoText(
+                    text = "⚠ $warn",
                     style = TunerType.monoSmall,
-                    color = TunerColors.textMuted,
-                    maxLines = 2,
+                    color = TunerColors.warn,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (spec.section == "DEBLOAT" && !spec.ffEffect.isNullOrBlank()) {
-                    MonoText(
-                        text = spec.ffEffect,
-                        style = TunerType.monoSmall,
-                        color = TunerColors.textPrimary.copy(alpha = 0.72f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                spec.warning?.let { warn ->
-                    MonoText(
-                        text = "⚠ $warn",
-                        style = TunerType.monoSmall,
-                        color = TunerColors.warn,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
-            Box(
+            LiquidGlassButton(
+                label = if (isBusy) "..." else if (isOn) onLabel else offLabel,
+                filledAccent = isOn && enabled && !isBusy,
+                accent = isOn,
+                enabled = enabled && !isBusy,
+                minHeight = 52.dp,
+                cornerRadius = 12.dp,
+                onClick = { onToggle(!isOn) },
                 modifier = Modifier
-                    .width(92.dp)
-                    .heightIn(min = 48.dp)
-                    .background(btnBg, shape)
-                    .border(1.dp, btnBorder, shape)
-                    .clickable(
-                        enabled = enabled && !isBusy,
-                        role = Role.Button,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = ripple(
-                            color = if (isOn) TunerColors.bg.copy(alpha = 0.25f) else TunerColors.accent.copy(alpha = 0.2f),
-                        ),
-                        onClick = { onToggle(!isOn) },
-                    )
-                    .testTag("boost_toggle_${spec.id}")
-                    .semantics {
-                        contentDescription = "${spec.label} ${if (isOn) onLabel else offLabel}"
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                if (isBusy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        strokeWidth = 1.5.dp,
-                        color = btnText,
-                    )
-                } else {
-                    MonoText(
-                        text = if (isOn) onLabel else offLabel,
-                        style = TunerType.label11,
-                        color = btnText,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-        if (!resultText.isNullOrBlank()) {
-            MonoText(
-                text = resultText,
-                style = TunerType.monoSmall,
-                color = when {
-                    resultText.startsWith("OK") -> TunerColors.accent
-                    resultText.startsWith("FAILED") -> TunerColors.danger
-                    else -> TunerColors.warn
-                },
+                    .fillMaxWidth()
+                    .testTag("boost_toggle_${spec.id}"),
             )
+            if (!resultText.isNullOrBlank()) {
+                MonoText(
+                    text = resultText,
+                    style = TunerType.monoSmall,
+                    color = when {
+                        resultText.startsWith("OK") -> TunerColors.accent
+                        resultText.startsWith("FAILED") -> TunerColors.danger
+                        else -> TunerColors.warn
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

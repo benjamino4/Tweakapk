@@ -133,7 +133,7 @@ fun BootstrapScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionHeader(title = "ONE-TIME PC COMMAND (AUTO-FIND LIB)")
                     MonoText(
-                        text = "Android 10 (non-root): run this once on PC with USB debugging. After reboot, run it again (one command). Android 11+: Wireless Debugging pairing instead.",
+                        text = "Android 7–10: run this once on PC with USB debugging. After reboot, run it again (one command). Android 11+: Wireless Debugging pairing instead.",
                         style = TunerType.monoSmall,
                         color = TunerColors.textPrimary,
                     )

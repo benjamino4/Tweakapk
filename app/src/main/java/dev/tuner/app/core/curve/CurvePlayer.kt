@@ -44,7 +44,7 @@ data class CurvePlayConfig(
 )
 
 /**
- * Converts a CurveModel into timed `input motionevent` sequences and executes them via ShellRouter.
+ * Converts a CurveModel or GraphTuneState into timed `input motionevent` sequences and executes them via ShellRouter.
  * Step delays are weighted inversely by local curve derivative so steep zones accelerate naturally.
  */
 class CurvePlayer(
@@ -67,18 +67,63 @@ class CurvePlayer(
 
     private var activeJob: Job? = null
 
+    /**
+     * Builds exact DOWN -> N MOVE -> UP command sequence directly from a [GraphTuneState].
+     * Applies splitXY independent curves, per-zone phase multipliers, deadzone, X/Y gains (0.10..10.00),
+     * and output limit clamps (0.50..2.00). N derives from smoothness (6..48).
+     */
+    fun buildScript(
+        state: GraphTuneState,
+        start: Pair<Float, Float>,
+        end: Pair<Float, Float>,
+        totalDurationMs: Long = if (state.gesture == GestureClass.DRAG) 420L else 280L,
+    ): List<MotionCommand> {
+        val n = state.sampleCount()
+        val totalMs = totalDurationMs.coerceIn(100L, 10_000L)
+        val sx = start.first
+        val sy = start.second
+        val dx = end.first - sx
+        val dy = end.second - sy
+        val xModel = CurveModel.fromPoints(state.effectiveXPoints(), state.smoothness)
+        val yModel = CurveModel.fromPoints(state.effectiveYPoints(), state.smoothness)
+
+        val weights = FloatArray(n) { i ->
+            val t = i.toFloat() / n.coerceAtLeast(1)
+            val vx = abs(xModel.derivative(t, state.phases, state.effectiveXDeadzone(), 1.0f, state.effectiveXLimit()))
+            val vy = abs(yModel.derivative(t, state.phases, state.effectiveYDeadzone(), 1.0f, state.effectiveYLimit()))
+            val slope = ((vx + vy) * 0.5f).coerceIn(0.15f, 4.0f)
+            1f / slope
+        }
+        val weightSum = weights.sum().coerceAtLeast(1e-4f)
+
+        val commands = ArrayList<MotionCommand>(n + 2)
+        commands += MotionCommand(MotionEventType.DOWN, sx, sy, delayMs = 0L)
+        var lastX = sx
+        var lastY = sy
+        for (i in 1..n) {
+            val t = i.toFloat() / n
+            val (ox, oy) = CurveModel.evaluateSplit(t, state)
+            val x = sx + dx * ox
+            val y = sy + dy * oy
+            lastX = x
+            lastY = y
+            val stepDelay = ((weights[i - 1] / weightSum) * totalMs).toLong().coerceAtLeast(4L)
+            commands += MotionCommand(MotionEventType.MOVE, x, y, delayMs = stepDelay)
+        }
+        commands += MotionCommand(MotionEventType.UP, lastX, lastY, delayMs = 0L)
+        return commands
+    }
+
     fun buildCommands(curve: CurveModel, config: CurvePlayConfig): List<MotionCommand> {
-        val n = config.sampleCount.coerceIn(4, 120)
+        val n = config.sampleCount.coerceIn(6, 48)
         val totalMs = config.totalDurationMs.coerceIn(100L, 10_000L)
-        val xGain = config.xGain.coerceIn(0.10f, 1.50f)
-        val yGain = config.yGain.coerceIn(0.10f, 1.50f)
-        // Apply independent X/Y gains before easing
+        val xGain = config.xGain.coerceIn(0.10f, 10.00f)
+        val yGain = config.yGain.coerceIn(0.10f, 10.00f)
         val dx = (config.endX - config.startX) * xGain
         val dy = (config.endY - config.startY) * yGain
         val finalEndX = config.startX + dx
         val finalEndY = config.startY + dy
 
-        // Weight step delays inversely with slope so flat segments take slightly longer
         val weights = FloatArray(n) { i ->
             val t = i.toFloat() / n.coerceAtLeast(1)
             val slope = abs(curve.derivative(t)).coerceIn(0.15f, 4.0f)
@@ -103,7 +148,7 @@ class CurvePlayer(
     suspend fun play(curve: CurveModel, config: CurvePlayConfig): Result<Int> = withContext(Dispatchers.IO) {
         val tier = tierProvider()
         if (tier == ShellTier.EXPORT) {
-            val msg = "EXPORT_MODE: connect Shizuku or Root to inject motionevents."
+            val msg = "EXPORT_MODE: connect Shizuku to inject motionevents."
             _lastStatus.value = msg
             onPlayFinished(false, msg)
             return@withContext Result.failure(IllegalStateException(msg))
@@ -118,7 +163,7 @@ class CurvePlayer(
         onPlayStarted(curve, config)
 
         val path = ArrayList<Pair<Float, Float>>(commands.size)
-        val spanX = ((config.endX - config.startX) * config.xGain.coerceIn(0.10f, 1.50f))
+        val spanX = ((config.endX - config.startX) * config.xGain.coerceIn(0.10f, 10.00f))
             .let { if (abs(it) < 1f) 1f else it }
         var executed = 0
 
@@ -144,9 +189,8 @@ class CurvePlayer(
             onPlayFinished(true, msg)
             Result.success(executed)
         } catch (ce: CancellationException) {
-            // Send a defensive UP event when stopped mid-gesture
-            val endX = config.startX + (config.endX - config.startX) * config.xGain.coerceIn(0.10f, 1.50f)
-            val endY = config.startY + (config.endY - config.startY) * config.yGain.coerceIn(0.10f, 1.50f)
+            val endX = config.startX + (config.endX - config.startX) * config.xGain.coerceIn(0.10f, 10.00f)
+            val endY = config.startY + (config.endY - config.startY) * config.yGain.coerceIn(0.10f, 10.00f)
             runCatching { backend.exec(MotionCommand(MotionEventType.UP, endX, endY, 0L).toShellCommand()) }
             _lastStatus.value = "STOPPED ($executed/${commands.size})"
             onPlayFinished(false, "STOPPED")

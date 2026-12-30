@@ -50,6 +50,7 @@ fun SettingsScreen(
     safety: Safety,
     foregroundWatcher: ForegroundWatcher,
     modifier: Modifier = Modifier,
+    onOpenAuditLog: (() -> Unit)? = null,
 ) {
     val prefs by appSettings.settings.collectAsStateWithLifecycle()
     val expertMode by safety.expertMode.collectAsStateWithLifecycle()
@@ -67,9 +68,9 @@ fun SettingsScreen(
             .fillMaxSize()
             .background(Color.Transparent)
             .verticalScroll(rememberScrollState())
-            .padding(12.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag("screen_settings"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // Behavior toggles
         Panel(
@@ -262,6 +263,15 @@ fun SettingsScreen(
                     color = TunerColors.textMuted,
                 )
                 HairlineDivider(color = TunerColors.line.copy(alpha = 0.6f))
+                if (onOpenAuditLog != null) {
+                    TunerButton(
+                        label = "OPEN AUDIT LOG",
+                        onClick = onOpenAuditLog,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_open_audit_log_button"),
+                    )
+                }
                 TunerButton(
                     label = "RESET ALL DATA & RESTORE STOCK",
                     onClick = { showResetDataConfirm = true },

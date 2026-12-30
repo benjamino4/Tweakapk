@@ -8,15 +8,18 @@ import androidx.compose.ui.graphics.Color
  */
 object TunerColors {
     val bg = Color(0xFF07080A)
-    val surface = Color(0xD912161C)          // ~85% translucent glass
+    val surface = Color(0xCC121821)          // translucent glass base
     val surfaceSolid = Color(0xFF12161C)     // LOW RAM solid fallback
-    val surfaceRaised = Color(0xE6161B22)    // glass gradient top
-    val surfaceBottom = Color(0xD90E1116)    // glass gradient bottom
+    val surfaceRaised = Color(0xD61A2330)    // glass gradient top
+    val surfaceBottom = Color(0xC40D1219)    // glass gradient bottom
     val surfaceRaisedSolid = Color(0xFF161B22)
-    val line = Color(0xFF2A3340)             // top-left glass specular highlight
-    val lineDark = Color(0xFF10141A)         // bottom-right glass edge shadow
-    val textPrimary = Color(0xFFE6EDF3)
-    val textMuted = Color(0xFF6B7280)
+    val glassTop = Color(0xFF202B3A)         // multi-stop frosted glass top
+    val glassMid = Color(0xFF121821)         // multi-stop frosted glass mid
+    val glassBottom = Color(0xFF0B0F15)      // multi-stop frosted glass bottom
+    val line = Color(0xFF2E3B4B)             // top-left glass specular highlight
+    val lineDark = Color(0xFF0E1218)         // bottom-right glass edge shadow
+    val textPrimary = Color(0xFFEAF1F7)
+    val textMuted = Color(0xFF7D8A99)
     val accent = Color(0xFF00FF9C)           // neon terminal green
     val warn = Color(0xFFFFB020)             // amber warning
     val danger = Color(0xFFFF3B30)           // danger red
